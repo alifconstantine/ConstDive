@@ -14,49 +14,79 @@ fn env_var_name(provider: ProviderId) -> Option<&'static str> {
     }
 }
 
+pub fn normalize_secret(raw: &str) -> String {
+    raw.trim()
+        .trim_matches('"')
+        .trim_matches('\'')
+        .trim()
+        .to_string()
+}
+
 /// Validates key prefixes so users cannot accidentally paste the wrong provider's key.
-pub fn validate_key_prefix(provider: ProviderId, secret: &str) -> Result<(), String> {
-    let key = secret.trim();
+pub fn validate_key_prefix(provider: ProviderId, secret: &str) -> Result<String, String> {
+    let key = normalize_secret(secret);
     if key.is_empty() {
-        return Err("API key cannot be empty".into());
+        return Err("API key cannot be empty. Paste your key first.".into());
+    }
+    if key.chars().any(|c| c.is_whitespace()) {
+        return Err("API key must not contain spaces or line breaks.".into());
     }
     match provider {
         ProviderId::GeminiLive => {
-            if !key.starts_with("AIza") {
-                return Err("Gemini API keys start with 'AIza'".into());
+            if key.starts_with("sk-") {
+                return Err(
+                    "That looks like an OpenAI/OpenRouter key ('sk-'). Enter a Google Gemini key."
+                        .into(),
+                );
+            }
+            if !(key.starts_with("AIza") || key.starts_with("AQ.")) {
+                return Err(
+                    "Gemini API keys usually start with 'AIza' (Google AI Studio) or 'AQ.'.".into(),
+                );
             }
         }
         ProviderId::OpenaiRealtime => {
-            if !key.starts_with("sk-") || key.starts_with("sk-or-") {
-                return Err("OpenAI API keys start with 'sk-' (not 'sk-or-')".into());
+            if key.starts_with("sk-or-") {
+                return Err("That is an OpenRouter key ('sk-or-'). Switch to OpenRouter tab.".into());
+            }
+            if key.starts_with("AIza") || key.starts_with("AQ.") {
+                return Err("That is a Gemini key. Switch to Gemini Live tab.".into());
+            }
+            if !key.starts_with("sk-") {
+                return Err("OpenAI API keys start with 'sk-'.".into());
             }
         }
         ProviderId::Openrouter => {
+            if key.starts_with("AIza") || key.starts_with("AQ.") {
+                return Err("That is a Gemini key. Switch to Gemini Live tab.".into());
+            }
             if !key.starts_with("sk-or-") {
-                return Err("OpenRouter API keys start with 'sk-or-'".into());
+                return Err("OpenRouter API keys start with 'sk-or-'.".into());
             }
         }
         ProviderId::ChatgptCodex => {}
     }
-    Ok(())
+    Ok(key)
 }
 
 /// Stores a provider API key securely in Windows Credential Manager (never plain-text on disk).
 pub fn save_secret(provider: ProviderId, secret: &str) -> Result<(), String> {
-    validate_key_prefix(provider, secret)?;
+    let key = validate_key_prefix(provider, secret)?;
     #[cfg(all(windows, not(test)))]
     {
+        use windows_sys::Win32::Foundation::GetLastError;
         use windows_sys::Win32::Security::Credentials::{
-            CRED_PERSIST_LOCAL_MACHINE, CRED_TYPE_GENERIC, CREDENTIALW, CredWriteW,
+            CRED_PERSIST_ENTERPRISE, CRED_PERSIST_LOCAL_MACHINE, CRED_TYPE_GENERIC, CREDENTIALW,
+            CredWriteW,
         };
         let target_w: Vec<u16> = cred_target(provider)
             .encode_utf16()
             .chain(std::iter::once(0))
             .collect();
         let user_w: Vec<u16> = "constdive".encode_utf16().chain(std::iter::once(0)).collect();
-        let bytes = secret.trim().as_bytes();
+        let bytes = key.as_bytes();
 
-        let cred = CREDENTIALW {
+        let mut cred = CREDENTIALW {
             Flags: 0,
             Type: CRED_TYPE_GENERIC,
             TargetName: target_w.as_ptr() as *mut u16,
@@ -70,15 +100,27 @@ pub fn save_secret(provider: ProviderId, secret: &str) -> Result<(), String> {
             TargetAlias: std::ptr::null_mut(),
             UserName: user_w.as_ptr() as *mut u16,
         };
-        let ok = unsafe { CredWriteW(&cred, 0) };
+        let mut ok = unsafe { CredWriteW(&cred, 0) };
         if ok == 0 {
-            return Err("CredWriteW failed to save key into Windows Credential Manager".into());
+            // Fallback to Enterprise persist scope if LocalMachine is restricted by policy
+            cred.Persist = CRED_PERSIST_ENTERPRISE;
+            ok = unsafe { CredWriteW(&cred, 0) };
+        }
+        if ok == 0 {
+            let err_code = unsafe { GetLastError() };
+            return Err(format!(
+                "Windows Credential Manager rejected CredWriteW (Win32 error {err_code})."
+            ));
+        }
+        // Verify read-back immediately so UI never shows false success
+        if load_secret(provider).as_deref() != Some(key.as_str()) {
+            return Err("Credential write succeeded but read-back verification failed.".into());
         }
         Ok(())
     }
     #[cfg(any(not(windows), test))]
     {
-        let _ = (provider, secret);
+        let _ = (provider, key);
         Ok(())
     }
 }
@@ -158,8 +200,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn validates_key_prefixes_strictly() {
-        assert!(validate_key_prefix(ProviderId::GeminiLive, "AIzaSyTest123").is_ok());
+    fn validates_key_prefixes_and_strips_quotes() {
+        assert_eq!(
+            validate_key_prefix(ProviderId::GeminiLive, "  \"AIzaSyTest123\"  ").unwrap(),
+            "AIzaSyTest123"
+        );
+        assert!(validate_key_prefix(ProviderId::GeminiLive, "AQ.VertexKey123").is_ok());
         assert!(validate_key_prefix(ProviderId::GeminiLive, "sk-wrong").is_err());
 
         assert!(validate_key_prefix(ProviderId::OpenaiRealtime, "sk-proj-123").is_ok());

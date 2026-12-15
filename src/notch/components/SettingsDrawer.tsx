@@ -97,7 +97,12 @@ export function SettingsPanel({
   onNotify,
 }: SettingsPanelProps) {
   const [apiKeyDraft, setApiKeyDraft] = useState('')
+  const [saving, setSaving] = useState(false)
   const [testing, setTesting] = useState(false)
+  const [providerFeedback, setProviderFeedback] = useState<{
+    kind: 'success' | 'error' | 'info'
+    text: string
+  } | null>(null)
   const [inspectSummary, setInspectSummary] = useState<string | null>(null)
 
   const { settings, providers, metrics, history } = snapshot
@@ -105,29 +110,71 @@ export function SettingsPanel({
     providers.find((p) => p.id === settings.activeProvider) ?? providers[0]
 
   const handleSelectProvider = async (provider: ProviderId) => {
-    const updated = await api.updateSettings({ activeProvider: provider })
-    onSnapshotChange(updated)
-    setApiKeyDraft('')
+    try {
+      const updated = await api.updateSettings({ activeProvider: provider })
+      onSnapshotChange(updated)
+      setApiKeyDraft('')
+      setProviderFeedback(null)
+    } catch (err) {
+      setProviderFeedback({ kind: 'error', text: String(err) })
+    }
   }
 
   const handleSelectModel = async (model: string) => {
-    const updated = await api.updateSettings({
-      models: { ...settings.models, [settings.activeProvider]: model },
-    })
-    onSnapshotChange(updated)
+    try {
+      const updated = await api.updateSettings({
+        models: { ...settings.models, [settings.activeProvider]: model },
+      })
+      onSnapshotChange(updated)
+      setProviderFeedback({ kind: 'info', text: `Model saved: ${model}` })
+    } catch (err) {
+      setProviderFeedback({ kind: 'error', text: String(err) })
+    }
   }
 
-  const handleSaveAndTest = async () => {
+  const handleSaveKey = async () => {
+    const trimmed = apiKeyDraft.trim()
+    if (!trimmed) {
+      setProviderFeedback({
+        kind: 'error',
+        text: activeProviderMeta?.configured
+          ? 'Paste a new key to replace the saved key, or click Test.'
+          : `Paste your ${activeProviderMeta?.label} key first (${activeProviderMeta?.keyPrefixHint}...).`,
+      })
+      return
+    }
+    setSaving(true)
+    setProviderFeedback(null)
+    try {
+      const saved = await api.saveProviderKey(settings.activeProvider, trimmed)
+      onSnapshotChange(saved)
+      setApiKeyDraft('')
+      const msg = `Saved ${activeProviderMeta?.label} key to Windows Credential Manager.`
+      setProviderFeedback({ kind: 'success', text: msg })
+      onNotify('success', msg)
+    } catch (err) {
+      const msg = String(err)
+      setProviderFeedback({ kind: 'error', text: msg })
+      onNotify('error', msg)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const handleTestConnection = async () => {
     setTesting(true)
+    setProviderFeedback(null)
     try {
       if (activeProviderMeta.authKind === 'oauth_codex') {
         const res = await api.startCodexLogin()
+        setProviderFeedback({ kind: res.ok ? 'success' : 'error', text: res.message })
         onNotify(res.ok ? 'success' : 'error', res.message)
         const fresh = await api.getSnapshot()
         onSnapshotChange(fresh)
         return
       }
 
+      // If user typed a key and clicked Test directly, save it first automatically
       if (apiKeyDraft.trim().length > 0) {
         const saved = await api.saveProviderKey(settings.activeProvider, apiKeyDraft.trim())
         onSnapshotChange(saved)
@@ -135,18 +182,26 @@ export function SettingsPanel({
       }
 
       const res = await api.testProviderConnection(settings.activeProvider)
+      setProviderFeedback({ kind: res.ok ? 'success' : 'error', text: res.message })
       onNotify(res.ok ? 'success' : 'error', res.message)
     } catch (err) {
-      onNotify('error', String(err))
+      const msg = String(err)
+      setProviderFeedback({ kind: 'error', text: msg })
+      onNotify('error', msg)
     } finally {
       setTesting(false)
     }
   }
 
   const handleClearKey = async () => {
-    const updated = await api.clearProviderKey(settings.activeProvider)
-    onSnapshotChange(updated)
-    onNotify('info', 'Credential cleared')
+    try {
+      const updated = await api.clearProviderKey(settings.activeProvider)
+      onSnapshotChange(updated)
+      setProviderFeedback({ kind: 'info', text: 'Key removed from Windows Credential Manager.' })
+      onNotify('info', 'Credential cleared')
+    } catch (err) {
+      setProviderFeedback({ kind: 'error', text: String(err) })
+    }
   }
 
   const handleInspectWindow = async () => {
@@ -159,7 +214,7 @@ export function SettingsPanel({
   }
 
   return (
-    <ScrollArea className="h-[282px] w-full outline-none ring-0">
+    <ScrollArea className="h-[358px] w-full outline-none ring-0">
       <div className="flex flex-col gap-2.5 pr-3 pb-1 font-sans">
         {/* TAB: PROVIDERS */}
         {activeTab === 'providers' ? (
@@ -221,16 +276,36 @@ export function SettingsPanel({
             </div>
 
             {activeProviderMeta?.authKind === 'api_key' ? (
-              <div className="flex flex-col gap-2 rounded-[12px] bg-[#222222] p-3">
-                <div className="flex items-center gap-1.5 text-[12px] font-medium text-white">
-                  <KeyRound className="size-3.5 text-[#d4d4d4]" />
-                  <span>Windows Credential Manager Key</span>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  void handleSaveKey()
+                }}
+                className="flex flex-col gap-2 rounded-[12px] bg-[#222222] p-3"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-[12px] font-medium text-white">
+                    <KeyRound className="size-3.5 text-[#d4d4d4]" />
+                    <span>Windows Credential Manager Key</span>
+                  </div>
+                  <span
+                    className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${
+                      activeProviderMeta.configured
+                        ? 'border-[#2b3d30] bg-[#1d2820] text-[#86efac]'
+                        : 'border-[#2e2e2e] bg-[#1b1b1b] text-[#969696]'
+                    }`}
+                  >
+                    {activeProviderMeta.configured ? 'Saved' : 'Not saved'}
+                  </span>
                 </div>
                 <div className="flex items-center gap-2">
                   <input
                     type="password"
                     value={apiKeyDraft}
-                    onChange={(e) => setApiKeyDraft(e.target.value)}
+                    onChange={(e) => {
+                      setApiKeyDraft(e.target.value)
+                      if (providerFeedback) setProviderFeedback(null)
+                    }}
                     placeholder={
                       activeProviderMeta.configured
                         ? `Saved (${activeProviderMeta.keyPrefixHint}••••) — paste to replace`
@@ -241,6 +316,7 @@ export function SettingsPanel({
                   {activeProviderMeta.configured ? (
                     <button
                       type="button"
+                      title="Remove saved key"
                       aria-label="Remove saved key"
                       onClick={() => void handleClearKey()}
                       className="inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-[12px] border border-[#47282f] bg-[#2e1c20] text-[#fda4af] transition-colors hover:bg-[#3d2329]"
@@ -249,20 +325,28 @@ export function SettingsPanel({
                     </button>
                   ) : null}
                   <button
-                    type="button"
-                    disabled={testing}
-                    onClick={() => void handleSaveAndTest()}
+                    type="submit"
+                    disabled={saving || testing}
                     className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-[12px] bg-[#0066ff] px-3.5 text-[12px] font-medium text-white transition-colors hover:bg-[#1a75ff] disabled:opacity-50"
                   >
-                    {testing ? (
+                    {saving ? (
                       <Loader2 className="size-3.5 animate-spin" />
                     ) : (
                       <Check className="size-3.5" />
                     )}
-                    <span>{testing ? 'Checking' : 'Save & Test'}</span>
+                    <span>{saving ? 'Saving' : 'Save'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={saving || testing}
+                    onClick={() => void handleTestConnection()}
+                    className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-[12px] border border-[#2e2e2e] bg-[#1b1b1b] px-3 text-[12px] font-medium text-[#d4d4d4] transition-colors hover:bg-[#252528] hover:text-white disabled:opacity-50"
+                  >
+                    {testing ? <Loader2 className="size-3.5 animate-spin" /> : null}
+                    <span>{testing ? 'Testing' : 'Test'}</span>
                   </button>
                 </div>
-              </div>
+              </form>
             ) : (
               <div className="flex items-center justify-between gap-3 rounded-[12px] border border-[#2b3d30] bg-[#1d2820] p-3">
                 <div className="min-w-0">
@@ -276,7 +360,7 @@ export function SettingsPanel({
                 <button
                   type="button"
                   disabled={testing}
-                  onClick={() => void handleSaveAndTest()}
+                  onClick={() => void handleTestConnection()}
                   className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-[12px] bg-[#0066ff] px-3 text-[12px] font-medium text-white transition-colors hover:bg-[#1a75ff] disabled:opacity-50"
                 >
                   {testing ? <Loader2 className="size-3.5 animate-spin" /> : null}
@@ -284,6 +368,21 @@ export function SettingsPanel({
                 </button>
               </div>
             )}
+
+            {providerFeedback ? (
+              <div
+                role="status"
+                className={`rounded-[12px] border px-3 py-2 text-[12px] font-medium ${
+                  providerFeedback.kind === 'success'
+                    ? 'border-[#2b3d30] bg-[#1d2820] text-[#86efac]'
+                    : providerFeedback.kind === 'error'
+                      ? 'border-[#47282f] bg-[#2e1c20] text-[#fda4af]'
+                      : 'border-[#22334f] bg-[#172133] text-[#60a5fa]'
+                }`}
+              >
+                {providerFeedback.text}
+              </div>
+            ) : null}
           </>
         ) : null}
 

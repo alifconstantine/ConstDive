@@ -54,8 +54,62 @@ pub struct Orchestrator {
     pub focus: FocusTracker,
 }
 
+fn settings_file_path() -> Option<std::path::PathBuf> {
+    #[cfg(not(test))]
+    {
+        let base = std::env::var_os("APPDATA")
+            .or_else(|| std::env::var_os("LOCALAPPDATA"))
+            .map(std::path::PathBuf::from)?;
+        Some(base.join("ConstDive").join("settings.json"))
+    }
+    #[cfg(test)]
+    {
+        None
+    }
+}
+
+fn load_persisted_settings() -> ConstDiveSettings {
+    let mut defaults = ConstDiveSettings::default();
+    let Some(path) = settings_file_path() else {
+        return defaults;
+    };
+    if let Ok(raw) = std::fs::read_to_string(&path) {
+        if let Ok(mut loaded) = serde_json::from_str::<ConstDiveSettings>(&raw) {
+            // Ensure every provider has a model entry even after upgrades
+            for p in ProviderId::ALL {
+                loaded
+                    .models
+                    .entry(p)
+                    .or_insert_with(|| p.default_model().to_string());
+            }
+            defaults = loaded;
+        }
+    }
+    defaults
+}
+
+fn persist_settings(settings: &ConstDiveSettings) {
+    let Some(path) = settings_file_path() else {
+        return;
+    };
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    if let Ok(json) = serde_json::to_string_pretty(settings) {
+        let tmp = path.with_extension("json.tmp");
+        if std::fs::write(&tmp, json).is_ok() {
+            let _ = std::fs::rename(&tmp, &path);
+        }
+    }
+}
+
 impl Orchestrator {
     pub fn new(focus: FocusTracker) -> Self {
+        let initial_settings = load_persisted_settings();
+        configure_guard(
+            initial_settings.pointer_tolerance,
+            initial_settings.gamepad_filter,
+        );
         Self {
             inner: Arc::new(Mutex::new(OrchestratorInner {
                 view_state: NotchViewState::Docked,
@@ -70,7 +124,7 @@ impl Orchestrator {
                 pending_confirm: None,
                 history: Vec::new(),
                 metrics: SixClockMetrics::default(),
-                settings: ConstDiveSettings::default(),
+                settings: initial_settings,
                 annotations: Vec::new(),
                 fast_path: LocalFastPath::new(),
                 frame_gate: FrameGate::new(8),
@@ -180,20 +234,22 @@ impl Orchestrator {
         style: NotchStyle,
         anchor: Option<NotchAnchor>,
     ) -> SessionSnapshot {
-        {
+        let settings_copy = {
             let mut g = self.inner.lock();
             g.settings.notch_style = style;
             if let Some(a) = anchor {
                 g.settings.notch_anchor = a;
             }
-        }
+            g.settings.clone()
+        };
+        persist_settings(&settings_copy);
         let snap = self.snapshot();
         let _ = app.emit("constdive://snapshot", &snap);
         snap
     }
 
     pub fn set_execution_mode(&self, app: &AppHandle, mode: ExecutionMode) -> SessionSnapshot {
-        {
+        let settings_copy = {
             let mut g = self.inner.lock();
             g.settings.execution_mode = mode;
             g.status_text = match mode {
@@ -201,14 +257,16 @@ impl Orchestrator {
                 ExecutionMode::Background => "Background UIA mode (no focus steal)".into(),
                 ExecutionMode::Drive => "Drive mode (Full Access — move mouse to pause)".into(),
             };
-        }
+            g.settings.clone()
+        };
+        persist_settings(&settings_copy);
         let snap = self.snapshot();
         let _ = app.emit("constdive://snapshot", &snap);
         snap
     }
 
     pub fn update_settings(&self, app: &AppHandle, patch: SettingsPatch) -> SessionSnapshot {
-        {
+        let settings_copy = {
             let mut g = self.inner.lock();
             if let Some(v) = patch.notch_style {
                 g.settings.notch_style = v;
@@ -244,7 +302,9 @@ impl Orchestrator {
                 g.settings.target_app_lock_title = v;
             }
             configure_guard(g.settings.pointer_tolerance, g.settings.gamepad_filter);
-        }
+            g.settings.clone()
+        };
+        persist_settings(&settings_copy);
         let snap = self.snapshot();
         let _ = app.emit("constdive://snapshot", &snap);
         snap

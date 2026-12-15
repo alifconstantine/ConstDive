@@ -22,15 +22,23 @@ pub async fn test_connection(model: &str) -> ConnectionTestResult {
         Err(e) => return ConnectionTestResult { ok: false, message: e },
     };
 
-    let url = format!("https://api.openai.com/v1/models/{model}");
-    match client.get(url).bearer_auth(&key).send().await {
+    // Verify the API key against /v1/models so realtime-only aliases don't cause false 404s.
+    match client
+        .get("https://api.openai.com/v1/models")
+        .bearer_auth(&key)
+        .send()
+        .await
+    {
         Ok(resp) if resp.status().is_success() => ConnectionTestResult {
             ok: true,
-            message: format!("OpenAI Realtime model '{model}' verified."),
+            message: format!("OpenAI API key verified. Active Realtime model: {model}."),
         },
         Ok(resp) => ConnectionTestResult {
             ok: false,
-            message: format!("OpenAI API returned HTTP {}", resp.status().as_u16()),
+            message: format!(
+                "OpenAI API rejected key (HTTP {}). Check your OpenAI API key.",
+                resp.status().as_u16()
+            ),
         },
         Err(e) => ConnectionTestResult {
             ok: false,

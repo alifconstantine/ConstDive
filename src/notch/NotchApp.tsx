@@ -117,12 +117,13 @@ const NOTCH_DIMS: Record<NotchViewState, { w: number; h: number; focus: boolean 
   command: { w: 528, h: 176, focus: true },
   working: { w: 400, h: 52, focus: false },
   confirm: { w: 468, h: 164, focus: true },
-  drawer: { w: 528, h: 356, focus: true },
+  drawer: { w: 528, h: 432, focus: true },
 }
 
 export function NotchApp() {
   const [snapshot, setSnapshot] = useState<SessionSnapshot>(FALLBACK_SNAPSHOT)
   const [activeTab, setActiveTab] = useState<NotchTabId>('command')
+  const activeTabRef = useRef<NotchTabId>('command')
   const [prompt, setPrompt] = useState('')
   const [micLevel, setMicLevel] = useState(0)
   const [dockHovered, setDockHovered] = useState(false)
@@ -130,6 +131,8 @@ export function NotchApp() {
   const bubbleTimerRef = useRef<number | null>(null)
   const voiceRef = useRef<VoiceEngine | null>(null)
   const lastEscAtRef = useRef(0)
+
+  activeTabRef.current = activeTab
 
   if (!voiceRef.current) {
     voiceRef.current = new VoiceEngine()
@@ -160,7 +163,7 @@ export function NotchApp() {
       .onSnapshot((snap) => {
         if (mounted) {
           setSnapshot(snap)
-          if (snap.viewState === 'drawer' && activeTab === 'command') {
+          if (snap.viewState === 'drawer' && activeTabRef.current === 'command') {
             setActiveTab('providers')
           } else if (snap.viewState === 'command') {
             setActiveTab('command')
@@ -195,7 +198,7 @@ export function NotchApp() {
       voiceRef.current?.flushVoiceOut()
       for (const u of unlisteners) u()
     }
-  }, [activeTab, showSideBubble])
+  }, [showSideBubble])
 
   // Synchronize native Win32 window bounds with current Notchly silhouette, anchor, & Side Bubble
   useEffect(() => {

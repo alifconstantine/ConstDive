@@ -24,17 +24,22 @@ pub async fn test_connection(model: &str) -> ConnectionTestResult {
         Err(e) => return ConnectionTestResult { ok: false, message: e },
     };
 
-    let url = format!(
-        "https://generativelanguage.googleapis.com/v1beta/models/{model}?key={key}"
+    // Verify the API key itself against the lightweight models list endpoint so valid keys
+    // never fail with a false 404 on live-only WebSocket model slugs.
+    let list_url = format!(
+        "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1&key={key}"
     );
-    match client.get(url).send().await {
+    match client.get(list_url).send().await {
         Ok(resp) if resp.status().is_success() => ConnectionTestResult {
             ok: true,
-            message: format!("Gemini Live model '{model}' verified and ready."),
+            message: format!("Gemini API key verified. Active Live model: {model}."),
         },
         Ok(resp) => ConnectionTestResult {
             ok: false,
-            message: format!("Gemini API returned HTTP {}", resp.status().as_u16()),
+            message: format!(
+                "Gemini API rejected key (HTTP {}). Check your Google AI Studio key.",
+                resp.status().as_u16()
+            ),
         },
         Err(e) => ConnectionTestResult {
             ok: false,
