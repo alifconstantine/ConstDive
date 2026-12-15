@@ -78,6 +78,11 @@ pub async fn spawn_live_session(
             "systemInstruction": {
                 "parts": [{ "text": sys_prompt }]
             },
+            "inputAudioTranscription": {},
+            "outputAudioTranscription": {},
+            "realtimeInputConfig": {
+                "automaticActivityDetection": { "silenceDurationMs": 260 }
+            },
             "contextWindowCompression": {
                 "slidingWindow": {}
             },
@@ -87,7 +92,7 @@ pub async fn spawn_live_session(
                     "name": "desktop",
                     "description": "Control or annotate the Windows desktop with 1..8 validated steps.",
                     "behavior": "NON_BLOCKING",
-                    "parameters": desktop_tool_parameters_schema()
+                    "parametersJsonSchema": desktop_tool_parameters_schema()
                 }]
             }]
         }
@@ -187,6 +192,14 @@ pub async fn spawn_live_session(
                         .send(LiveProviderEvent::Transcript(transcript.to_string()))
                         .await;
                 }
+                if let Some(out_text) = sc
+                    .pointer("/outputTranscription/text")
+                    .and_then(|v| v.as_str())
+                {
+                    let _ = out_tx
+                        .send(LiveProviderEvent::TextAnswer(out_text.to_string()))
+                        .await;
+                }
                 if let Some(parts) = sc.pointer("/modelTurn/parts").and_then(|v| v.as_array()) {
                     for part in parts {
                         if let Some(t) = part.get("text").and_then(|v| v.as_str()) {
@@ -244,9 +257,9 @@ pub async fn run_turn(
     let key = load_secret(ProviderId::GeminiLive)
         .ok_or_else(|| "Gemini API key not configured".to_string())?;
     let client = http_client_no_redirects()?;
-    // Use standard flash model for single-turn REST when live audio model is selected
-    let rest_model = if model.contains("native-audio") || model.contains("live") {
-        "gemini-2.5-flash"
+    // Live models only run on BidiGenerateContent WSS; route unary typed REST turns to gemini-4-neon
+    let rest_model = if model.contains("live") || model.contains("native-audio") {
+        "gemini-4-neon"
     } else {
         model
     };

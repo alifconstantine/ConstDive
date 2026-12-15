@@ -10,8 +10,34 @@ use tokio::process::Command;
 /// - Spawns local `codex app-server --stdio` JSON-RPC
 /// - Strips OPENAI_API_KEY / OPENROUTER_API_KEY so it strictly uses ChatGPT subscription OAuth
 /// - Runs ephemeral threads in `sandbox: "read-only"` with shell/web_search disabled
+fn resolve_codex_binary() -> String {
+    if let Ok(profile) = std::env::var("USERPROFILE") {
+        for rel in [
+            r".local\bin\codex.exe",
+            r".codex\packages\standalone\current\bin\codex.exe",
+        ] {
+            let p = std::path::Path::new(&profile).join(rel);
+            if p.exists() {
+                return p.to_string_lossy().to_string();
+            }
+        }
+    }
+    if let Ok(appdata) = std::env::var("APPDATA") {
+        let p = std::path::Path::new(&appdata).join(r"npm\codex.cmd");
+        if p.exists() {
+            return p.to_string_lossy().to_string();
+        }
+        let exe = std::path::Path::new(&appdata).join(r"npm\codex.exe");
+        if exe.exists() {
+            return exe.to_string_lossy().to_string();
+        }
+    }
+    "codex".to_string()
+}
+
 pub fn is_codex_cli_available() -> bool {
-    std::process::Command::new("codex")
+    let bin = resolve_codex_binary();
+    std::process::Command::new(bin)
         .arg("--version")
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -21,15 +47,28 @@ pub fn is_codex_cli_available() -> bool {
 }
 
 fn spawn_codex_server() -> Result<tokio::process::Child, String> {
-    let mut cmd = Command::new("codex");
-    cmd.args(["app-server", "--stdio"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        // Strip API keys so Codex strictly uses ChatGPT OAuth subscription, never API billing
-        .env_remove("OPENAI_API_KEY")
-        .env_remove("OPENROUTER_API_KEY")
-        .env_remove("GEMINI_API_KEY");
+    let bin = resolve_codex_binary();
+    let mut cmd = Command::new(bin);
+    cmd.args([
+        "app-server",
+        "--stdio",
+        "-c",
+        "model_provider=\"openai\"",
+        "-c",
+        "web_search=\"disabled\"",
+        "-c",
+        "features.shell_tool=false",
+        "-c",
+        "features.apps=false",
+    ])
+    .stdin(Stdio::piped())
+    .stdout(Stdio::piped())
+    .stderr(Stdio::null())
+    // Strip all API keys so Codex strictly uses ChatGPT OAuth subscription, never API billing
+    .env_remove("OPENAI_API_KEY")
+    .env_remove("CODEX_API_KEY")
+    .env_remove("OPENROUTER_API_KEY")
+    .env_remove("GEMINI_API_KEY");
 
     cmd.spawn()
         .map_err(|e| format!("Could not launch `codex app-server --stdio` (install Codex CLI first): {e}"))

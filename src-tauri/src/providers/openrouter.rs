@@ -52,7 +52,7 @@ pub async fn run_turn(
         .ok_or_else(|| "OpenRouter API key not configured".to_string())?;
     let client = http_client_no_redirects()?;
 
-    let body = json!({
+    let mut body = json!({
         "model": model,
         "messages": [
             { "role": "system", "content": build_system_instructions(mode, uia_elements) },
@@ -76,6 +76,9 @@ pub async fn run_turn(
             }
         }]
     });
+    if model == "google/gemini-4-neon" || model == "google/gemini-3.5-flash" {
+        body["reasoning"] = json!({ "effort": "low" });
+    }
 
     let resp = client
         .post("https://openrouter.ai/api/v1/chat/completions")

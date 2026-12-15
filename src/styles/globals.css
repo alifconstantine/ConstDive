@@ -1,5 +1,21 @@
 @import "tailwindcss";
 
+:root {
+  --const-canvas: #161616;
+  --const-chip-bg: #1b1b1b;
+  --const-header-strip: #222222;
+  --const-chip-hover: #252528;
+  --const-field: #2b2b2b;
+  --const-hairline-chip: #2e2e2e;
+  --const-field-hover: #383838;
+  --const-hairline: #383838;
+  --const-ink-bright: #ffffff;
+  --const-ink: #d4d4d4;
+  --const-text-muted: #969696;
+  --const-text-faint: #5d5d5d;
+  --const-accent: #0066ff;
+}
+
 @layer base {
   html,
   body,
@@ -9,30 +25,23 @@
     width: 100%;
     height: 100%;
     background: transparent !important;
-    font-family: "Segoe UI Variable", "Inter", system-ui, -apple-system, sans-serif;
+    color: var(--const-ink-bright);
+    font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI Variable", "Segoe UI", Roboto, sans-serif;
     -webkit-font-smoothing: antialiased;
   }
-}
 
-/* Notch atmospheric surface animations */
-@keyframes constdive-wave {
-  0%,
-  100% {
-    transform: scaleY(0.28);
-    opacity: 0.65;
-  }
-  50% {
-    transform: scaleY(1);
-    opacity: 1;
+  /* Const Design Rule: zero default browser focus outlines on containers */
+  *:focus {
+    outline: none;
   }
 }
 
 @keyframes constdive-shimmer {
   0% {
-    transform: translateX(-120%);
+    transform: translateX(-110%);
   }
   100% {
-    transform: translateX(220%);
+    transform: translateX(240%);
   }
 }
 
@@ -49,25 +58,32 @@
 
 @keyframes constdive-pulse-ring {
   0% {
-    transform: translate(-50%, -50%) scale(0.85);
+    transform: translate(-50%, -50%) scale(0.88);
     opacity: 0.9;
   }
   50% {
-    transform: translate(-50%, -50%) scale(1.08);
+    transform: translate(-50%, -50%) scale(1.06);
     opacity: 0.45;
   }
   100% {
-    transform: translate(-50%, -50%) scale(0.85);
+    transform: translate(-50%, -50%) scale(0.88);
     opacity: 0.9;
   }
 }
 
+/* Notchly spring-inspired transitions (calm close, snappy open) */
 .constdive-notch-shell {
   transition:
-    width 240ms cubic-bezier(0.22, 1, 0.36, 1),
-    height 240ms cubic-bezier(0.22, 1, 0.36, 1),
-    border-radius 220ms cubic-bezier(0.22, 1, 0.36, 1),
-    box-shadow 220ms ease;
+    width 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    height 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-radius 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.constdive-side-bubble {
+  transition:
+    opacity 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .constdive-shimmer-bar {
@@ -75,7 +91,7 @@
 }
 
 .constdive-ripple {
-  animation: constdive-ripple 520ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: constdive-ripple 500ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 .constdive-pulse-ring {

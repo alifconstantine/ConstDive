@@ -61,10 +61,10 @@ impl ProviderId {
 
     pub fn default_model(&self) -> &'static str {
         match self {
-            ProviderId::GeminiLive => "gemini-2.5-flash-native-audio-preview-09-2025",
-            ProviderId::OpenaiRealtime => "gpt-4o-realtime-preview",
-            ProviderId::Openrouter => "google/gemini-2.5-flash",
-            ProviderId::ChatgptCodex => "gpt-5-codex",
+            ProviderId::GeminiLive => "gemini-4-live",
+            ProviderId::OpenaiRealtime => "gpt-realtime-2.1",
+            ProviderId::Openrouter => "google/gemini-4-neon",
+            ProviderId::ChatgptCodex => "gpt-6.3-astra",
         }
     }
 

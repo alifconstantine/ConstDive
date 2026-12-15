@@ -30,33 +30,22 @@ export function OverlayApp() {
   }, [])
 
   return (
-    <div className="pointer-events-none fixed inset-0 h-screen w-screen overflow-hidden select-none">
+    <div className="pointer-events-none fixed inset-0 h-screen w-screen overflow-hidden select-none font-sans">
       {/* SVG Layer for Lines */}
       <svg className="pointer-events-none fixed inset-0 h-full w-full">
-        <defs>
-          <filter id="constdive-glow" x="-20%" y="-20%" width="140%" height="140%">
-            <feGaussianBlur stdDeviation="2.5" result="blur" />
-            <feMerge>
-              <feMergeNode in="blur" />
-              <feMergeNode in="SourceGraphic" />
-            </feMerge>
-          </filter>
-        </defs>
         {annotations
           .filter((a): a is Extract<OverlayAnnotation, { kind: 'line' }> => a.kind === 'line')
           .map((line) => (
-            <g key={line.id}>
-              <line
-                x1={`${line.x1 / 10}%`}
-                y1={`${line.y1 / 10}%`}
-                x2={`${line.x2 / 10}%`}
-                y2={`${line.y2 / 10}%`}
-                stroke="#38bdf8"
-                strokeWidth="3.5"
-                strokeLinecap="round"
-                filter="url(#constdive-glow)"
-              />
-            </g>
+            <line
+              key={line.id}
+              x1={`${line.x1 / 10}%`}
+              y1={`${line.y1 / 10}%`}
+              x2={`${line.x2 / 10}%`}
+              y2={`${line.y2 / 10}%`}
+              stroke="#0066ff"
+              strokeWidth="3"
+              strokeLinecap="round"
+            />
           ))}
       </svg>
 
@@ -72,17 +61,17 @@ export function OverlayApp() {
               width: `${box.w / 10}vw`,
               height: `${box.h / 10}vh`,
             }}
-            className="fixed rounded-xl border-[2.5px] border-sky-400 bg-sky-400/12 shadow-[0_0_0_2px_rgba(255,255,255,0.55),0_8px_24px_rgba(14,165,233,0.3)] transition-all duration-150"
+            className="fixed rounded-[12px] border-2 border-[#0066ff] bg-[#0066ff]/10 transition-all duration-150"
           >
             {box.text ? (
-              <div className="absolute -top-8 left-0 whitespace-nowrap rounded-full border border-white/20 bg-slate-950/88 px-2.5 py-0.5 text-xs font-medium text-sky-100 shadow-lg backdrop-blur-md">
+              <div className="absolute -top-8 left-0 whitespace-nowrap rounded-full border border-[#383838] bg-[#161616] px-2.5 py-0.5 text-xs font-medium text-white">
                 {box.text}
               </div>
             ) : null}
           </div>
         ))}
 
-      {/* Circles (Inspect / Focus) */}
+      {/* Circles */}
       {annotations
         .filter((a): a is Extract<OverlayAnnotation, { kind: 'circle' }> => a.kind === 'circle')
         .map((c) => {
@@ -96,10 +85,10 @@ export function OverlayApp() {
                 width: `${diam}px`,
                 height: `${diam}px`,
               }}
-              className="constdive-pulse-ring fixed rounded-full border-2 border-cyan-300 bg-cyan-400/10 shadow-[0_0_24px_rgba(34,211,238,0.45)]"
+              className="constdive-pulse-ring fixed rounded-full border-2 border-[#0066ff] bg-[#0066ff]/10"
             >
               {c.text ? (
-                <span className="absolute left-1/2 top-full mt-2 -translate-x-1/2 whitespace-nowrap rounded-full border border-white/20 bg-slate-950/90 px-2.5 py-0.5 text-xs font-medium text-cyan-100">
+                <span className="absolute left-1/2 top-full mt-2 -translate-x-1/2 whitespace-nowrap rounded-full border border-[#383838] bg-[#161616] px-2.5 py-0.5 text-xs font-medium text-white">
                   {c.text}
                 </span>
               ) : null}
@@ -107,7 +96,7 @@ export function OverlayApp() {
           )
         })}
 
-      {/* Pointing Labels (Auto-flip when near top edge) */}
+      {/* Pointing Labels (auto-flip below near top edge) */}
       {annotations
         .filter((a): a is Extract<OverlayAnnotation, { kind: 'label' }> => a.kind === 'label')
         .map((lbl) => {
@@ -128,20 +117,20 @@ export function OverlayApp() {
               >
                 {flipBelow ? (
                   <>
-                    <svg width="18" height="22" viewBox="0 0 18 22" className="drop-shadow">
-                      <path d="M9 0L17 18H1L9 0Z" fill="#0ea5e9" stroke="#e0f2fe" strokeWidth="1.2" />
+                    <svg width="16" height="20" viewBox="0 0 16 20">
+                      <path d="M8 0L15 16H1L8 0Z" fill="#0066ff" />
                     </svg>
-                    <div className="mt-0.5 max-w-xs whitespace-nowrap rounded-full border border-sky-300/40 bg-slate-950/92 px-3 py-1 text-xs font-semibold text-white shadow-[0_10px_28px_rgba(2,6,23,0.65)]">
+                    <div className="mt-0.5 max-w-xs whitespace-nowrap rounded-full border border-[#383838] bg-[#161616] px-3 py-1 text-xs font-medium text-white">
                       {lbl.text}
                     </div>
                   </>
                 ) : (
                   <>
-                    <div className="mb-0.5 max-w-xs whitespace-nowrap rounded-full border border-sky-300/40 bg-slate-950/92 px-3 py-1 text-xs font-semibold text-white shadow-[0_10px_28px_rgba(2,6,23,0.65)]">
+                    <div className="mb-0.5 max-w-xs whitespace-nowrap rounded-full border border-[#383838] bg-[#161616] px-3 py-1 text-xs font-medium text-white">
                       {lbl.text}
                     </div>
-                    <svg width="18" height="22" viewBox="0 0 18 22" className="drop-shadow">
-                      <path d="M9 22L1 4H17L9 22Z" fill="#0ea5e9" stroke="#e0f2fe" strokeWidth="1.2" />
+                    <svg width="16" height="20" viewBox="0 0 16 20">
+                      <path d="M8 20L1 4H15L8 20Z" fill="#0066ff" />
                     </svg>
                   </>
                 )}
@@ -152,7 +141,10 @@ export function OverlayApp() {
 
       {/* Line midpoint labels */}
       {annotations
-        .filter((a): a is Extract<OverlayAnnotation, { kind: 'line' }> => a.kind === 'line' && Boolean(a.text))
+        .filter(
+          (a): a is Extract<OverlayAnnotation, { kind: 'line' }> =>
+            a.kind === 'line' && Boolean(a.text),
+        )
         .map((line) => (
           <div
             key={`${line.id}-tag`}
@@ -160,40 +152,36 @@ export function OverlayApp() {
               left: `${(line.x1 + line.x2) / 20}vw`,
               top: `${(line.y1 + line.y2) / 20}vh`,
             }}
-            className="fixed -translate-x-1/2 -translate-y-1/2 rounded-full border border-sky-300/35 bg-slate-950/90 px-2.5 py-0.5 text-xs font-medium text-sky-100 shadow-lg"
+            className="fixed -translate-x-1/2 -translate-y-1/2 rounded-full border border-[#383838] bg-[#161616] px-2.5 py-0.5 text-xs font-medium text-white"
           >
             {line.text}
           </div>
         ))}
 
-      {/* Companion Cursor (Shown only in Background & Dry-Run modes — hidden in Drive mode) */}
+      {/* Companion Cursor (Background & Dry-Run modes only; hidden in Drive mode) */}
       {cursor.visible && cursor.mode !== 'drive' ? (
         <div
           style={{
             left: `${cursor.x / 10}vw`,
             top: `${cursor.y / 10}vh`,
-            transition: 'left 320ms cubic-bezier(0.22, 1, 0.36, 1), top 320ms cubic-bezier(0.22, 1, 0.36, 1)',
+            transition:
+              'left 300ms cubic-bezier(0.22, 1, 0.36, 1), top 300ms cubic-bezier(0.22, 1, 0.36, 1)',
           }}
           className="fixed z-40"
         >
           {cursor.clicking ? (
-            <div className="constdive-ripple absolute left-1 top-1 h-9 w-9 rounded-full border-2 border-emerald-400 bg-emerald-400/20" />
+            <div className="constdive-ripple absolute left-1 top-1 h-9 w-9 rounded-full border-2 border-[#86efac] bg-[#86efac]/15" />
           ) : null}
-          <svg
-            width="28"
-            height="28"
-            viewBox="0 0 28 28"
-            className="-translate-x-1 -translate-y-1 drop-shadow-[0_6px_14px_rgba(14,165,233,0.45)]"
-          >
+          <svg width="26" height="26" viewBox="0 0 28 28" className="-translate-x-1 -translate-y-1">
             <path
               d="M3 3C11 3 23 8 23 16.5C23 21.2 19.2 25 14.5 25C9.8 25 6 21.2 6 16.5C6 12.2 4.5 7.5 3 3Z"
-              fill={cursor.mode === 'dry_run' ? '#a855f7' : '#10b981'}
-              stroke="#ffffff"
-              strokeWidth="1.8"
+              fill={cursor.mode === 'dry_run' ? '#c084fc' : '#86efac'}
+              stroke="#161616"
+              strokeWidth="2"
             />
           </svg>
           {cursor.label ? (
-            <div className="ml-5 -mt-1 whitespace-nowrap rounded-full border border-white/20 bg-slate-950/90 px-2.5 py-0.5 text-[11px] font-medium text-white shadow-lg">
+            <div className="ml-5 -mt-1 whitespace-nowrap rounded-full border border-[#383838] bg-[#161616] px-2.5 py-0.5 text-[11px] font-medium text-white">
               {cursor.label}
             </div>
           ) : null}

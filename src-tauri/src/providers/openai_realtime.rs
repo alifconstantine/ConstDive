@@ -73,25 +73,31 @@ pub async fn spawn_live_session(
     let (mut write, mut read) = ws_stream.split();
     let sys_prompt = build_system_instructions(mode, &uia_elements);
 
+    let mut session_obj = json!({
+        "type": "realtime",
+        "instructions": sys_prompt,
+        "voice": "marin",
+        "input_audio_format": "pcm16",
+        "output_audio_format": "pcm16",
+        "turn_detection": {
+            "type": "server_vad",
+            "silence_duration_ms": 270,
+            "prefix_padding_ms": 300,
+            "interrupt_response": true
+        },
+        "tools": [{
+            "type": "function",
+            "name": "desktop",
+            "description": "Control or annotate the Windows desktop with 1..8 validated steps.",
+            "parameters": desktop_tool_parameters_schema()
+        }]
+    });
+    if model == "gpt-realtime-2.1" || model == "gpt-realtime-2.1-mini" {
+        session_obj["reasoning"] = json!({ "effort": "low" });
+    }
     let session_update = json!({
         "type": "session.update",
-        "session": {
-            "instructions": sys_prompt,
-            "voice": "marin",
-            "input_audio_format": "pcm16",
-            "output_audio_format": "pcm16",
-            "turn_detection": {
-                "type": "server_vad",
-                "silence_duration_ms": 280,
-                "interrupt_response": true
-            },
-            "tools": [{
-                "type": "function",
-                "name": "desktop",
-                "description": "Control or annotate the Windows desktop with 1..8 validated steps.",
-                "parameters": desktop_tool_parameters_schema()
-            }]
-        }
+        "session": session_obj
     });
 
     write
@@ -258,7 +264,7 @@ pub async fn run_turn(
         .ok_or_else(|| "OpenAI API key not configured".to_string())?;
     let client = http_client_no_redirects()?;
     let chat_model = if model.contains("realtime") {
-        "gpt-4o"
+        "gpt-5.6-terra"
     } else {
         model
     };

@@ -48,18 +48,22 @@ pub fn layout_notch_window(
     let scale = mon.scale_factor.max(1.0);
     let phys_w = (logical_w * scale).round() as i32;
     let phys_h = (logical_h * scale).round() as i32;
-    let margin = (14.0 * scale).round() as i32;
-
-    let x = match anchor {
-        NotchAnchor::Left => mon.x + margin,
-        NotchAnchor::Center => mon.x + (mon.width - phys_w) / 2,
-        NotchAnchor::Right => mon.x + mon.width - phys_w - margin,
+    // Match Notchly geometry: FlushTop sits flush on screen edges (side_margin = 0, top = 0),
+    // FloatingPill floats with 6pt top breathing room & 10pt corner margin.
+    let side_margin = match style {
+        NotchStyle::FlushTop => 0,
+        NotchStyle::FloatingPill => (10.0 * scale).round() as i32,
     };
 
-    // FlushTop anchors flush to physical y = mon.y; FloatingPill floats slightly below
+    let x = match anchor {
+        NotchAnchor::Left => mon.x + side_margin,
+        NotchAnchor::Center => mon.x + (mon.width - phys_w) / 2,
+        NotchAnchor::Right => mon.x + mon.width - phys_w - side_margin,
+    };
+
     let y = match style {
         NotchStyle::FlushTop => mon.y,
-        NotchStyle::FloatingPill => mon.y + (4.0 * scale).round() as i32,
+        NotchStyle::FloatingPill => mon.y + (6.0 * scale).round() as i32,
     };
 
     #[cfg(windows)]

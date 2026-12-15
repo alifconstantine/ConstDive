@@ -1,8 +1,5 @@
 import { useEffect, useState } from 'react'
-import { HugeiconsIcon } from '@hugeicons/react'
-import { Cancel01Icon, CheckmarkCircle02Icon, Shield01Icon } from '@hugeicons/core-free-icons'
-import { GlassButton } from '@/components/liquid-glass/glass-button'
-import { GlassSlideToConfirm } from '@/components/liquid-glass/glass-slide-to-confirm'
+import { Check, ShieldAlert, X } from 'lucide-react'
 import type { ConfirmRequest } from '@/shared/types'
 
 interface ConfirmCardProps {
@@ -51,30 +48,30 @@ export function ConfirmCard({ request, onResolve }: ConfirmCardProps) {
     <div
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
-      className="flex flex-col gap-3 px-4 py-3 text-white"
+      className="flex flex-col gap-3 p-3.5 font-sans text-white outline-none ring-0"
     >
       <div className="flex items-start justify-between gap-3">
-        <div className="flex items-start gap-2.5">
+        <div className="flex items-start gap-2.5 min-w-0">
           <div
-            className={`mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full ${
+            className={`mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-[12px] border ${
               request.destructive
-                ? 'bg-rose-500/25 text-rose-300 ring-1 ring-rose-400/40'
-                : 'bg-amber-500/25 text-amber-300 ring-1 ring-amber-400/40'
+                ? 'border-[#47282f] bg-[#2e1c20] text-[#fda4af]'
+                : 'border-[#3e3b2a] bg-[#2b291d] text-[#fde047]'
             }`}
           >
-            <HugeiconsIcon icon={Shield01Icon} size={16} />
+            <ShieldAlert className="size-4" />
           </div>
           <div className="min-w-0">
-            <div className="truncate text-sm font-semibold text-white">{request.title}</div>
-            <div className="mt-0.5 line-clamp-2 text-xs text-white/75">{request.detail}</div>
-            <div className="mt-1 text-[11px] font-medium text-amber-200/85">
+            <div className="truncate text-[14px] font-medium text-white">{request.title}</div>
+            <div className="mt-0.5 line-clamp-2 text-[13px] text-[#d4d4d4]">{request.detail}</div>
+            <div className="mt-1 text-[11px] font-medium text-[#969696]">
               {request.reason}
               {hovered ? ' · Countdown paused' : ''}
             </div>
           </div>
         </div>
 
-        {/* Circular fail-closed countdown ring */}
+        {/* Circular fail-closed countdown ring (tabular-nums) */}
         <div
           title={hovered ? 'Paused while hovering' : `Auto-denies in ${secondsLeft}s`}
           className="relative flex size-9 shrink-0 items-center justify-center"
@@ -85,7 +82,7 @@ export function ConfirmCard({ request, onResolve }: ConfirmCardProps) {
               cy="16"
               r="13"
               fill="none"
-              stroke="rgba(255,255,255,0.14)"
+              stroke="#2b2b2b"
               strokeWidth="2.5"
             />
             <circle
@@ -93,66 +90,43 @@ export function ConfirmCard({ request, onResolve }: ConfirmCardProps) {
               cy="16"
               r="13"
               fill="none"
-              stroke={request.destructive ? '#fb7185' : '#fbbf24'}
+              stroke={request.destructive ? '#fda4af' : '#fde047'}
               strokeWidth="2.5"
               strokeLinecap="round"
               strokeDasharray={circumference}
               strokeDashoffset={dashOffset}
             />
           </svg>
-          <span className="absolute text-[10px] font-bold text-white/90">{secondsLeft}s</span>
+          <span className="absolute text-[11px] font-medium tabular-nums text-white">
+            {secondsLeft}s
+          </span>
         </div>
       </div>
 
-      {request.destructive ? (
-        <div className="flex items-center gap-2">
-          <GlassButton
-            size="md"
-            material="tinted"
-            disabled={busy}
-            icon={<HugeiconsIcon icon={Cancel01Icon} />}
-            className="bg-neutral-800 text-white"
-            onClick={() => void handleDecision(false)}
-          >
-            Cancel
-          </GlassButton>
-          <div className="min-w-0 flex-1">
-            <GlassSlideToConfirm
-              size="sm"
-              disabled={busy}
-              fillClassName="bg-rose-500 text-white"
-              pendingLabel="Running"
-              successLabel="Approved"
-              onConfirm={() => handleDecision(true)}
-            >
-              {`Slide to ${request.actionSummary}`}
-            </GlassSlideToConfirm>
-          </div>
-        </div>
-      ) : (
-        <div className="flex items-center justify-end gap-2">
-          <GlassButton
-            size="sm"
-            material="tinted"
-            disabled={busy}
-            icon={<HugeiconsIcon icon={Cancel01Icon} />}
-            className="bg-neutral-800 text-white"
-            onClick={() => void handleDecision(false)}
-          >
-            Cancel
-          </GlassButton>
-          <GlassButton
-            size="sm"
-            material="tinted"
-            disabled={busy}
-            icon={<HugeiconsIcon icon={CheckmarkCircle02Icon} />}
-            className="bg-sky-500 text-white"
-            onClick={() => void handleDecision(true)}
-          >
-            Allow Action
-          </GlassButton>
-        </div>
-      )}
+      <div className="flex items-center justify-end gap-2">
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => void handleDecision(false)}
+          className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[12px] border border-[#2e2e2e] bg-[#1b1b1b] px-3 text-[12px] font-medium text-[#d4d4d4] transition-colors hover:bg-[#252528] hover:text-white disabled:opacity-45"
+        >
+          <X className="size-3.5" />
+          <span>Cancel</span>
+        </button>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => void handleDecision(true)}
+          className={`inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[12px] px-3.5 text-[12px] font-medium transition-colors disabled:opacity-45 ${
+            request.destructive
+              ? 'border border-[#47282f] bg-[#2e1c20] text-[#fda4af] hover:bg-[#3d2329]'
+              : 'bg-[#0066ff] text-white hover:bg-[#1a75ff]'
+          }`}
+        >
+          <Check className="size-3.5" />
+          <span>{request.destructive ? `Confirm ${request.actionSummary}` : 'Allow Action'}</span>
+        </button>
+      </div>
     </div>
   )
 }

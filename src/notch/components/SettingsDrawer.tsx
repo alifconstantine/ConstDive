@@ -1,22 +1,14 @@
 import { useState } from 'react'
-import { HugeiconsIcon } from '@hugeicons/react'
 import {
-  ComputerIcon,
-  Delete02Icon,
-  EyeIcon,
-  FlashIcon,
-  Key01Icon,
-  Layers01Icon,
-  Shield01Icon,
-} from '@hugeicons/core-free-icons'
-import { GlassActionButton } from '@/components/liquid-glass/glass-action-button'
-import { GlassBadge } from '@/components/liquid-glass/glass-badge'
-import { GlassButton } from '@/components/liquid-glass/glass-button'
-import { GlassInput } from '@/components/liquid-glass/glass-input'
-import { GlassSelect } from '@/components/liquid-glass/glass-select'
-import { GlassTabs } from '@/components/liquid-glass/glass-tabs'
-import { Switch } from '@/components/liquid-glass/controls/Switch'
-import { toast } from '@/components/liquid-glass/glass-toast'
+  Activity,
+  Check,
+  Eye,
+  KeyRound,
+  Loader2,
+  Monitor,
+  Trash2,
+} from 'lucide-react'
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { api } from '@/shared/ipc'
 import type {
   ExecutionMode,
@@ -27,375 +19,453 @@ import type {
   SessionSnapshot,
 } from '@/shared/types'
 
-interface SettingsDrawerProps {
+export type NotchTabId = 'command' | 'safety' | 'providers' | 'notch'
+
+interface SettingsPanelProps {
+  activeTab: Exclude<NotchTabId, 'command'>
   snapshot: SessionSnapshot
   onSnapshotChange: (snap: SessionSnapshot) => void
+  onNotify: (kind: 'info' | 'success' | 'warning' | 'error', message: string) => void
 }
 
-type DrawerTab = 'providers' | 'safety' | 'notch'
-
-const PROVIDER_MODELS: Record<ProviderId, Array<{ value: string; label: string }>> = {
+/** Verified 2026 production model IDs across all 4 scope-locked providers */
+export const PROVIDER_MODELS: Record<ProviderId, Array<{ value: string; label: string }>> = {
   gemini_live: [
-    { value: 'gemini-2.5-flash-native-audio-preview-09-2025', label: 'Gemini 2.5 Flash Live' },
-    { value: 'gemini-2.0-flash-live-001', label: 'Gemini 2.0 Flash Live' },
+    { value: 'gemini-4-live', label: 'Gemini 4 Live (Recommended)' },
+    { value: 'gemini-3.8-live', label: 'Gemini 3.8 Live (Low-Latency)' },
+    { value: 'gemini-live-2.5-flash-native-audio', label: 'Gemini 2.5 Flash Native Audio' },
   ],
   openai_realtime: [
-    { value: 'gpt-4o-realtime-preview', label: 'GPT-4o Realtime' },
-    { value: 'gpt-4o-mini-realtime-preview', label: 'GPT-4o Mini Realtime' },
+    { value: 'gpt-realtime-2.1', label: 'GPT Realtime 2.1 (Recommended)' },
+    { value: 'gpt-realtime-2.1-mini', label: 'GPT Realtime 2.1 Mini (Fast)' },
+    { value: 'gpt-realtime', label: 'GPT Realtime (Latest Alias)' },
   ],
   openrouter: [
-    { value: 'google/gemini-2.5-flash', label: 'Gemini 2.5 Flash (OR)' },
-    { value: 'openai/gpt-4o', label: 'GPT-4o (OR)' },
-    { value: 'anthropic/claude-sonnet-4', label: 'Claude Sonnet 4 (OR)' },
+    { value: 'google/gemini-4-neon', label: 'Google Gemini 4 Neon' },
+    { value: 'google/gemini-4-hydrogen', label: 'Google Gemini 4 Hydrogen' },
+    { value: 'google/gemini-3.5-flash', label: 'Google Gemini 3.5 Flash' },
+    { value: 'openai/gpt-6.1-terra', label: 'OpenAI GPT 6.1 Terra' },
+    { value: 'anthropic/claude-3.7-sonnet', label: 'Anthropic Claude 3.7 Sonnet' },
   ],
   chatgpt_codex: [
-    { value: 'gpt-5-codex', label: 'ChatGPT Codex (OAuth)' },
-    { value: 'gpt-5-mini', label: 'ChatGPT Fast (OAuth)' },
+    { value: 'gpt-6.3-astra', label: 'GPT 6.3 Astra (Default Codex)' },
+    { value: 'gpt-6.2-sol', label: 'GPT 6.2 Sol (Flagship)' },
+    { value: 'gpt-6-luna', label: 'GPT 6 Luna (Fast)' },
+    { value: 'gpt-5.6-terra', label: 'GPT 5.6 Terra (Balanced)' },
+    { value: 'gpt-5-codex', label: 'GPT 5 Codex' },
   ],
 }
 
-export function SettingsDrawer({ snapshot, onSnapshotChange }: SettingsDrawerProps) {
-  const [tab, setTab] = useState<DrawerTab>('providers')
+interface ToggleRowProps {
+  label: string
+  hint: string
+  checked: boolean
+  onToggle: (next: boolean) => void
+}
+
+function ToggleRow({ label, hint, checked, onToggle }: ToggleRowProps) {
+  return (
+    <button
+      type="button"
+      onClick={() => onToggle(!checked)}
+      className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-[12px] bg-[#222222] px-3 py-2.5 text-left transition-colors hover:bg-[#2b2b2b]"
+    >
+      <div className="min-w-0">
+        <div className="text-[13px] font-medium text-white">{label}</div>
+        <div className="text-[11px] text-[#969696]">{hint}</div>
+      </div>
+      <span
+        aria-hidden
+        className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
+          checked ? 'bg-[#0066ff]' : 'bg-[#383838]'
+        }`}
+      >
+        <span
+          className={`inline-block size-3.5 rounded-full bg-white transition-transform ${
+            checked ? 'translate-x-[18px]' : 'translate-x-[3px]'
+          }`}
+        />
+      </span>
+    </button>
+  )
+}
+
+export function SettingsPanel({
+  activeTab,
+  snapshot,
+  onSnapshotChange,
+  onNotify,
+}: SettingsPanelProps) {
   const [apiKeyDraft, setApiKeyDraft] = useState('')
+  const [testing, setTesting] = useState(false)
   const [inspectSummary, setInspectSummary] = useState<string | null>(null)
 
   const { settings, providers, metrics, history } = snapshot
   const activeProviderMeta =
     providers.find((p) => p.id === settings.activeProvider) ?? providers[0]
 
-  const handleSelectProvider = async (next: string | null) => {
-    if (!next) return
-    const provider = next as ProviderId
+  const handleSelectProvider = async (provider: ProviderId) => {
     const updated = await api.updateSettings({ activeProvider: provider })
     onSnapshotChange(updated)
     setApiKeyDraft('')
   }
 
-  const handleSelectModel = async (next: string | null) => {
-    if (!next) return
+  const handleSelectModel = async (model: string) => {
     const updated = await api.updateSettings({
-      models: { ...settings.models, [settings.activeProvider]: next },
+      models: { ...settings.models, [settings.activeProvider]: model },
     })
     onSnapshotChange(updated)
   }
 
   const handleSaveAndTest = async () => {
-    if (activeProviderMeta.authKind === 'oauth_codex') {
-      const res = await api.startCodexLogin()
-      if (!res.ok) {
-        toast.error('Codex OAuth failed', { description: res.message })
-        throw new Error(res.message)
+    setTesting(true)
+    try {
+      if (activeProviderMeta.authKind === 'oauth_codex') {
+        const res = await api.startCodexLogin()
+        onNotify(res.ok ? 'success' : 'error', res.message)
+        const fresh = await api.getSnapshot()
+        onSnapshotChange(fresh)
+        return
       }
-      const fresh = await api.getSnapshot()
-      onSnapshotChange(fresh)
-      toast.success('ChatGPT Codex connected', { description: res.message })
-      return
-    }
 
-    if (apiKeyDraft.trim().length > 0) {
-      const saved = await api.saveProviderKey(settings.activeProvider, apiKeyDraft.trim())
-      onSnapshotChange(saved)
-      setApiKeyDraft('')
-    }
+      if (apiKeyDraft.trim().length > 0) {
+        const saved = await api.saveProviderKey(settings.activeProvider, apiKeyDraft.trim())
+        onSnapshotChange(saved)
+        setApiKeyDraft('')
+      }
 
-    const res = await api.testProviderConnection(settings.activeProvider)
-    if (!res.ok) {
-      toast.error('Connection check failed', { description: res.message })
-      throw new Error(res.message)
+      const res = await api.testProviderConnection(settings.activeProvider)
+      onNotify(res.ok ? 'success' : 'error', res.message)
+    } catch (err) {
+      onNotify('error', String(err))
+    } finally {
+      setTesting(false)
     }
-    toast.success('Provider ready', { description: res.message })
   }
 
   const handleClearKey = async () => {
     const updated = await api.clearProviderKey(settings.activeProvider)
     onSnapshotChange(updated)
-    toast.info('Credential removed from Windows Credential Manager')
+    onNotify('info', 'Credential cleared')
   }
 
   const handleInspectWindow = async () => {
     try {
       const info = await api.inspectActiveWindow()
-      setInspectSummary(`${info.title} (${info.elementCount} UIA nodes) — ${info.preview}`)
+      setInspectSummary(`${info.title} (${info.elementCount} UIA nodes) · ${info.preview}`)
     } catch (err) {
-      toast.error('UIA inspect failed', { description: String(err) })
+      onNotify('error', String(err))
     }
   }
 
   return (
-    <div className="flex max-h-[430px] flex-col gap-3 border-t border-white/10 px-4 py-3 text-white">
-      <div className="flex items-center justify-between gap-2">
-        <GlassTabs<DrawerTab>
-          aria-label="ConstDive Settings Sections"
-          size="sm"
-          value={tab}
-          onValueChange={setTab}
-          highlightClassName="bg-sky-500/80 text-white"
-          options={[
-            {
-              value: 'providers',
-              label: 'Providers',
-              icon: <HugeiconsIcon icon={Key01Icon} />,
-            },
-            {
-              value: 'safety',
-              label: 'Modes & Safety',
-              icon: <HugeiconsIcon icon={Shield01Icon} />,
-            },
-            {
-              value: 'notch',
-              label: 'Notch & Stats',
-              icon: <HugeiconsIcon icon={Layers01Icon} />,
-            },
-          ]}
-        />
-        <GlassBadge>{activeProviderMeta?.configured ? 'Ready' : 'Setup'}</GlassBadge>
-      </div>
-
-      <div className="min-h-0 flex-1 overflow-y-auto pr-1">
-        {tab === 'providers' ? (
-          <div className="flex flex-col gap-3 pb-2">
-            <div className="grid grid-cols-2 gap-3">
-              <GlassSelect
-                label="AI Provider (4 Supported)"
-                className="w-full"
-                value={settings.activeProvider}
-                onValueChange={(v) => void handleSelectProvider(v)}
-                options={providers.map((p) => ({
-                  value: p.id,
-                  label: `${p.label}${p.configured ? ' ✓' : ''}`,
-                }))}
-              />
-              <GlassSelect
-                label="Model"
-                className="w-full"
-                value={settings.models[settings.activeProvider] ?? activeProviderMeta?.defaultModel}
-                onValueChange={(v) => void handleSelectModel(v)}
-                options={PROVIDER_MODELS[settings.activeProvider]}
-              />
+    <ScrollArea className="h-[282px] w-full outline-none ring-0">
+      <div className="flex flex-col gap-2.5 pr-3 pb-1 font-sans">
+        {/* TAB: PROVIDERS */}
+        {activeTab === 'providers' ? (
+          <>
+            <div className="grid grid-cols-2 gap-2">
+              {providers.map((p) => {
+                const selected = p.id === settings.activeProvider
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => void handleSelectProvider(p.id)}
+                    className={`flex cursor-pointer items-center justify-between gap-2 rounded-[12px] border px-3 py-2 text-left transition-colors ${
+                      selected
+                        ? 'border-[#383838] bg-[#2b2b2b] text-white'
+                        : 'border-[#2e2e2e] bg-[#1b1b1b] text-[#d4d4d4] hover:bg-[#252528] hover:text-white'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="truncate text-[12px] font-medium text-white">{p.label}</div>
+                      <div className="truncate text-[11px] text-[#969696]">
+                        {settings.models[p.id] ?? p.defaultModel}
+                      </div>
+                    </div>
+                    <span
+                      className={`size-2 shrink-0 rounded-full ${
+                        p.configured ? 'bg-[#86efac]' : 'bg-[#5d5d5d]'
+                      }`}
+                    />
+                  </button>
+                )
+              })}
             </div>
 
-            <div className="rounded-2xl border border-white/10 bg-white/[0.04] p-3 text-xs text-white/75">
-              <div className="font-semibold text-white">{activeProviderMeta?.label}</div>
-              <p className="mt-0.5 leading-relaxed">{activeProviderMeta?.description}</p>
+            <div className="flex flex-col gap-2 rounded-[12px] bg-[#222222] p-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[12px] font-medium text-white">Active Model</span>
+                <span className="text-[11px] text-[#969696]">
+                  {activeProviderMeta?.configured ? 'Configured' : 'Needs credentials'}
+                </span>
+              </div>
+              <select
+                aria-label="Select AI Model"
+                value={
+                  settings.models[settings.activeProvider] ?? activeProviderMeta?.defaultModel
+                }
+                onChange={(e) => void handleSelectModel(e.target.value)}
+                className="h-9 w-full cursor-pointer rounded-[12px] border border-[#2e2e2e] bg-[#2b2b2b] px-3 text-[13px] font-medium text-white outline-none transition-colors hover:bg-[#383838]"
+              >
+                {PROVIDER_MODELS[settings.activeProvider].map((m) => (
+                  <option key={m.value} value={m.value} className="bg-[#161616] text-white">
+                    {m.label} ({m.value})
+                  </option>
+                ))}
+              </select>
+              <p className="text-[11px] leading-relaxed text-[#969696]">
+                {activeProviderMeta?.description}
+              </p>
             </div>
 
             {activeProviderMeta?.authKind === 'api_key' ? (
-              <div className="flex flex-col gap-2">
-                <label className="text-xs font-medium text-white/80">
-                  API Key (stored only in Windows Credential Manager)
-                </label>
+              <div className="flex flex-col gap-2 rounded-[12px] bg-[#222222] p-3">
+                <div className="flex items-center gap-1.5 text-[12px] font-medium text-white">
+                  <KeyRound className="size-3.5 text-[#d4d4d4]" />
+                  <span>Windows Credential Manager Key</span>
+                </div>
                 <div className="flex items-center gap-2">
-                  <GlassInput
-                    size="md"
+                  <input
                     type="password"
-                    material="tinted"
-                    className="w-full bg-neutral-900/90 text-white"
                     value={apiKeyDraft}
-                    onValueChange={(v) => setApiKeyDraft(v)}
+                    onChange={(e) => setApiKeyDraft(e.target.value)}
                     placeholder={
                       activeProviderMeta.configured
                         ? `Saved (${activeProviderMeta.keyPrefixHint}••••) — paste to replace`
-                        : `Paste key (${activeProviderMeta.keyPrefixHint}...)`
+                        : `Paste ${activeProviderMeta.keyPrefixHint}... key`
                     }
+                    className="h-9 min-w-0 flex-1 rounded-[12px] bg-[#2b2b2b] px-3 text-[13px] text-white placeholder-[#5d5d5d] outline-none transition-colors focus:bg-[#383838]"
                   />
                   {activeProviderMeta.configured ? (
-                    <GlassButton
-                      size="md"
-                      material="tinted"
-                      aria-label="Remove saved credential"
-                      icon={<HugeiconsIcon icon={Delete02Icon} />}
-                      className="w-10 !px-0 bg-neutral-800 text-rose-300"
+                    <button
+                      type="button"
+                      aria-label="Remove saved key"
                       onClick={() => void handleClearKey()}
-                    />
+                      className="inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-[12px] border border-[#47282f] bg-[#2e1c20] text-[#fda4af] transition-colors hover:bg-[#3d2329]"
+                    >
+                      <Trash2 className="size-4" />
+                    </button>
                   ) : null}
+                  <button
+                    type="button"
+                    disabled={testing}
+                    onClick={() => void handleSaveAndTest()}
+                    className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-[12px] bg-[#0066ff] px-3.5 text-[12px] font-medium text-white transition-colors hover:bg-[#1a75ff] disabled:opacity-50"
+                  >
+                    {testing ? (
+                      <Loader2 className="size-3.5 animate-spin" />
+                    ) : (
+                      <Check className="size-3.5" />
+                    )}
+                    <span>{testing ? 'Checking' : 'Save & Test'}</span>
+                  </button>
                 </div>
               </div>
             ) : (
-              <div className="rounded-2xl border border-emerald-400/20 bg-emerald-500/10 p-3 text-xs text-emerald-100">
-                Uses your ChatGPT Plus/Pro subscription through local{' '}
-                <code className="rounded bg-black/30 px-1 py-0.5">codex app-server --stdio</code>{' '}
-                with read-only sandbox and shell tools disabled.
+              <div className="flex items-center justify-between gap-3 rounded-[12px] border border-[#2b3d30] bg-[#1d2820] p-3">
+                <div className="min-w-0">
+                  <div className="text-[12px] font-medium text-[#86efac]">
+                    ChatGPT Codex OAuth (Read-Only Sandbox)
+                  </div>
+                  <div className="mt-0.5 text-[11px] text-[#d4d4d4]">
+                    Runs local codex app-server with shell tools disabled and API keys stripped.
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={testing}
+                  onClick={() => void handleSaveAndTest()}
+                  className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-[12px] bg-[#0066ff] px-3 text-[12px] font-medium text-white transition-colors hover:bg-[#1a75ff] disabled:opacity-50"
+                >
+                  {testing ? <Loader2 className="size-3.5 animate-spin" /> : null}
+                  <span>Sign in</span>
+                </button>
               </div>
             )}
-
-            <div className="flex items-center justify-between gap-2 pt-1">
-              <span className="text-[11px] text-white/55">
-                Keys never touch disk JSON or git.
-              </span>
-              <GlassActionButton
-                size="md"
-                material="tinted"
-                className="bg-sky-500 text-white"
-                pendingLabel="Checking"
-                successLabel="Connected"
-                errorLabel="Retry"
-                resetAfter={2400}
-                onAction={handleSaveAndTest}
-              >
-                {activeProviderMeta?.authKind === 'oauth_codex'
-                  ? 'Sign in with Codex'
-                  : 'Save & Test'}
-              </GlassActionButton>
-            </div>
-          </div>
+          </>
         ) : null}
 
-        {tab === 'safety' ? (
-          <div className="flex flex-col gap-3 pb-2">
-            <div className="flex items-center justify-between gap-2 rounded-2xl border border-white/10 bg-white/[0.04] p-3">
+        {/* TAB: MODES & SAFETY */}
+        {activeTab === 'safety' ? (
+          <>
+            <div className="flex items-center justify-between gap-3 rounded-[12px] bg-[#222222] p-3">
               <div>
-                <div className="text-xs font-semibold text-white">Default Execution Mode</div>
-                <div className="text-[11px] text-white/65">
+                <div className="text-[13px] font-medium text-white">Default Execution Mode</div>
+                <div className="text-[11px] text-[#969696]">
                   Background uses UIA without stealing focus; Drive gives full mouse access.
                 </div>
               </div>
-              <GlassTabs<ExecutionMode>
-                aria-label="Execution Mode"
-                size="sm"
-                value={settings.executionMode}
-                highlightClassName={
-                  settings.executionMode === 'drive'
-                    ? 'bg-amber-500 text-neutral-950'
-                    : 'bg-emerald-500 text-neutral-950'
-                }
-                onValueChange={(mode) => {
-                  void api.setExecutionMode(mode).then(onSnapshotChange)
-                }}
-                options={[
-                  { value: 'dry_run', label: 'Dry-run' },
-                  { value: 'background', label: 'Background' },
-                  { value: 'drive', label: 'Drive' },
-                ]}
-              />
+              <div className="flex shrink-0 items-center gap-1 rounded-[12px] bg-[#161616] p-1">
+                {(['dry_run', 'background', 'drive'] as ExecutionMode[]).map((m) => {
+                  const active = settings.executionMode === m
+                  const activeStyle =
+                    m === 'drive'
+                      ? 'bg-[#2b291d] text-[#fde047]'
+                      : m === 'dry_run'
+                        ? 'bg-[#28202d] text-[#c084fc]'
+                        : 'bg-[#1d2820] text-[#86efac]'
+                  return (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => void api.setExecutionMode(m).then(onSnapshotChange)}
+                      className={`h-7 cursor-pointer rounded-[8px] px-2.5 text-[12px] font-medium transition-colors ${
+                        active ? activeStyle : 'text-[#969696] hover:text-white'
+                      }`}
+                    >
+                      {m === 'dry_run' ? 'Dry-run' : m === 'background' ? 'Background' : 'Drive'}
+                    </button>
+                  )
+                })}
+              </div>
             </div>
 
-            <div className="flex items-center justify-between gap-2 rounded-2xl border border-white/10 bg-white/[0.04] p-3">
+            <div className="flex items-center justify-between gap-3 rounded-[12px] bg-[#222222] p-3">
               <div>
-                <div className="text-xs font-semibold text-white">Takeover Pointer Sensitivity</div>
-                <div className="text-[11px] text-white/65">
-                  Physical mouse threshold before pausing Drive mode.
+                <div className="text-[13px] font-medium text-white">Takeover Sensitivity</div>
+                <div className="text-[11px] text-[#969696]">
+                  Physical mouse threshold before Drive mode pauses for you.
                 </div>
               </div>
-              <GlassTabs<PointerTolerance>
-                aria-label="Pointer Sensitivity"
-                size="sm"
-                value={settings.pointerTolerance}
-                highlightClassName="bg-sky-500 text-white"
-                onValueChange={(pointerTolerance) => {
-                  void api.updateSettings({ pointerTolerance }).then(onSnapshotChange)
-                }}
-                options={[
-                  { value: 'sensitive', label: '5 px' },
-                  { value: 'standard', label: '10 px' },
-                  { value: 'controller', label: 'Gamepad' },
-                ]}
-              />
+              <div className="flex shrink-0 items-center gap-1 rounded-[12px] bg-[#161616] p-1">
+                {(
+                  [
+                    ['sensitive', '5 px'],
+                    ['standard', '10 px'],
+                    ['controller', 'Gamepad'],
+                  ] as Array<[PointerTolerance, string]>
+                ).map(([tol, label]) => (
+                  <button
+                    key={tol}
+                    type="button"
+                    onClick={() =>
+                      void api.updateSettings({ pointerTolerance: tol }).then(onSnapshotChange)
+                    }
+                    className={`h-7 cursor-pointer rounded-[8px] px-2.5 text-[12px] font-medium transition-colors ${
+                      settings.pointerTolerance === tol
+                        ? 'bg-[#2b2b2b] text-white'
+                        : 'text-[#969696] hover:text-white'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
             </div>
 
-            <div className="grid grid-cols-1 gap-2.5 rounded-2xl border border-white/10 bg-white/[0.04] p-3">
-              <Switch
-                size="sm"
-                checked={settings.companionCursor}
-                onChange={(companionCursor) =>
-                  void api.updateSettings({ companionCursor }).then(onSnapshotChange)
-                }
-                label="Show AI Companion Cursor (Background & Dry-run)"
-                color="#10b981"
-              />
-              <Switch
-                size="sm"
-                checked={settings.bargeInEnabled}
-                onChange={(bargeInEnabled) =>
-                  void api.updateSettings({ bargeInEnabled }).then(onSnapshotChange)
-                }
-                label="Live Voice Barge-In (flush audio when you speak)"
-                color="#0ea5e9"
-              />
-              <Switch
-                size="sm"
-                checked={settings.gamepadFilter}
-                onChange={(gamepadFilter) =>
-                  void api.updateSettings({ gamepadFilter }).then(onSnapshotChange)
-                }
-                label="Ignore Xbox / Gamepad VK codes during takeover watch"
-                color="#6366f1"
-              />
-            </div>
+            <ToggleRow
+              label="Companion Cursor"
+              hint="Show animated AI cursor in Background & Dry-run modes (hidden in Drive)"
+              checked={settings.companionCursor}
+              onToggle={(companionCursor) =>
+                void api.updateSettings({ companionCursor }).then(onSnapshotChange)
+              }
+            />
+            <ToggleRow
+              label="Live Voice Barge-In"
+              hint="Flush agent voice playback instantly when you interrupt"
+              checked={settings.bargeInEnabled}
+              onToggle={(bargeInEnabled) =>
+                void api.updateSettings({ bargeInEnabled }).then(onSnapshotChange)
+              }
+            />
+            <ToggleRow
+              label="Ignore Gamepad Virtual Keys"
+              hint="Filter Xbox / controller VK codes during takeover monitoring"
+              checked={settings.gamepadFilter}
+              onToggle={(gamepadFilter) =>
+                void api.updateSettings({ gamepadFilter }).then(onSnapshotChange)
+              }
+            />
 
-            <div className="flex items-center justify-between gap-2 rounded-2xl border border-white/10 bg-white/[0.04] p-3">
+            <div className="flex items-center justify-between gap-2 rounded-[12px] bg-[#222222] p-3">
               <div className="min-w-0 flex-1">
-                <div className="text-xs font-semibold text-white">Windows UIA Probe</div>
-                <div className="truncate text-[11px] text-white/65">
-                  {inspectSummary ?? 'Verify CUIAutomation8 semantic tree on active app'}
+                <div className="text-[12px] font-medium text-white">Windows UIA Probe</div>
+                <div className="truncate text-[11px] text-[#969696]">
+                  {inspectSummary ?? 'Verify CUIAutomation8 semantic tree on active window'}
                 </div>
               </div>
-              <GlassButton
-                size="sm"
-                material="tinted"
-                icon={<HugeiconsIcon icon={EyeIcon} />}
-                className="bg-neutral-800 text-white"
+              <button
+                type="button"
                 onClick={() => void handleInspectWindow()}
+                className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-[12px] border border-[#2e2e2e] bg-[#1b1b1b] px-3 text-[12px] font-medium text-[#d4d4d4] transition-colors hover:bg-[#252528] hover:text-white"
               >
-                Inspect UIA
-              </GlassButton>
+                <Eye className="size-3.5" />
+                <span>Inspect</span>
+              </button>
             </div>
-          </div>
+          </>
         ) : null}
 
-        {tab === 'notch' ? (
-          <div className="flex flex-col gap-3 pb-2">
-            <div className="flex items-center justify-between gap-2 rounded-2xl border border-white/10 bg-white/[0.04] p-3">
-              <div>
-                <div className="text-xs font-semibold text-white">Notch Form Factor</div>
-                <div className="text-[11px] text-white/65">
-                  Switch live between Flush Top bezel & Floating Pill.
+        {/* TAB: NOTCH LAYOUT & TELEMETRY */}
+        {activeTab === 'notch' ? (
+          <>
+            <div className="grid grid-cols-2 gap-2">
+              <div className="flex flex-col gap-2 rounded-[12px] bg-[#222222] p-3">
+                <div className="text-[12px] font-medium text-white">Notch Silhouette</div>
+                <div className="flex items-center gap-1 rounded-[10px] bg-[#161616] p-1">
+                  {(
+                    [
+                      ['flush_top', 'Flush Top'],
+                      ['floating_pill', 'Floating Pill'],
+                    ] as Array<[NotchStyle, string]>
+                  ).map(([style, label]) => (
+                    <button
+                      key={style}
+                      type="button"
+                      onClick={() => void api.setNotchStyle(style).then(onSnapshotChange)}
+                      className={`h-7 flex-1 cursor-pointer rounded-[8px] text-[12px] font-medium transition-colors ${
+                        settings.notchStyle === style
+                          ? 'bg-[#2b2b2b] text-white'
+                          : 'text-[#969696] hover:text-white'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
                 </div>
               </div>
-              <GlassTabs<NotchStyle>
-                aria-label="Notch Style"
-                size="sm"
-                value={settings.notchStyle}
-                highlightClassName="bg-sky-500 text-white"
-                onValueChange={(style) => {
-                  void api.setNotchStyle(style).then(onSnapshotChange)
-                }}
-                options={[
-                  { value: 'flush_top', label: 'Flush Top' },
-                  { value: 'floating_pill', label: 'Floating Pill' },
-                ]}
-              />
-            </div>
 
-            <div className="flex items-center justify-between gap-2 rounded-2xl border border-white/10 bg-white/[0.04] p-3">
-              <div>
-                <div className="text-xs font-semibold text-white">Top Screen Anchor</div>
-                <div className="text-[11px] text-white/65">
-                  Snap Notch to left, center, or right edge.
+              <div className="flex flex-col gap-2 rounded-[12px] bg-[#222222] p-3">
+                <div className="text-[12px] font-medium text-white">Top Screen Anchor</div>
+                <div className="flex items-center gap-1 rounded-[10px] bg-[#161616] p-1">
+                  {(
+                    [
+                      ['left', 'Left'],
+                      ['center', 'Center'],
+                      ['right', 'Right'],
+                    ] as Array<[NotchAnchor, string]>
+                  ).map(([anchor, label]) => (
+                    <button
+                      key={anchor}
+                      type="button"
+                      onClick={() =>
+                        void api
+                          .setNotchStyle(settings.notchStyle, anchor)
+                          .then(onSnapshotChange)
+                      }
+                      className={`h-7 flex-1 cursor-pointer rounded-[8px] text-[12px] font-medium transition-colors ${
+                        settings.notchAnchor === anchor
+                          ? 'bg-[#2b2b2b] text-white'
+                          : 'text-[#969696] hover:text-white'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
                 </div>
               </div>
-              <GlassTabs<NotchAnchor>
-                aria-label="Notch Anchor"
-                size="sm"
-                value={settings.notchAnchor}
-                highlightClassName="bg-indigo-500 text-white"
-                onValueChange={(anchor) => {
-                  void api.setNotchStyle(settings.notchStyle, anchor).then(onSnapshotChange)
-                }}
-                options={[
-                  { value: 'left', label: 'Left' },
-                  { value: 'center', label: 'Center' },
-                  { value: 'right', label: 'Right' },
-                ]}
-              />
             </div>
 
-            {/* Six-Clock Latency Telemetry */}
-            <div className="rounded-2xl border border-white/10 bg-white/[0.04] p-3">
-              <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-white">
-                <HugeiconsIcon icon={FlashIcon} size={14} className="text-sky-400" />
-                <span>Six-Clock Latency Telemetry</span>
+            {/* Six-Clock Latency Telemetry (pure font-sans tabular-nums — no font-mono!) */}
+            <div className="rounded-[12px] bg-[#222222] p-3">
+              <div className="mb-2 flex items-center gap-1.5 text-[12px] font-medium text-white">
+                <Activity className="size-3.5 text-[#60a5fa]" />
+                <span>Six-Clock Latency</span>
               </div>
-              <div className="grid grid-cols-3 gap-2 text-[11px]">
+              <div className="grid grid-cols-3 gap-1.5 text-[11px]">
                 {[
                   ['Obs', metrics.observationMs],
                   ['Net', metrics.transportMs],
@@ -406,43 +476,43 @@ export function SettingsDrawer({ snapshot, onSnapshotChange }: SettingsDrawerPro
                 ].map(([label, val]) => (
                   <div
                     key={String(label)}
-                    className="flex items-center justify-between rounded-xl bg-black/30 px-2.5 py-1.5"
+                    className="flex items-center justify-between rounded-[8px] bg-[#1b1b1b] px-2.5 py-1.5"
                   >
-                    <span className="text-white/60">{label}</span>
-                    <span className="font-mono font-semibold text-sky-300">{val} ms</span>
+                    <span className="text-[#969696]">{label}</span>
+                    <span className="font-medium tabular-nums text-white">{val} ms</span>
                   </div>
                 ))}
               </div>
             </div>
 
             {/* Recent Action History */}
-            <div className="rounded-2xl border border-white/10 bg-white/[0.04] p-3">
-              <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-white">
-                <HugeiconsIcon icon={ComputerIcon} size={14} className="text-emerald-400" />
+            <div className="rounded-[12px] bg-[#222222] p-3">
+              <div className="mb-2 flex items-center gap-1.5 text-[12px] font-medium text-white">
+                <Monitor className="size-3.5 text-[#86efac]" />
                 <span>Recent Actions ({history.length})</span>
               </div>
               {history.length === 0 ? (
-                <div className="text-[11px] text-white/50">
-                  No actions yet. Press Ctrl+Space or try &quot;scroll down&quot;.
+                <div className="text-[12px] text-[#969696]">
+                  No actions yet. Press Ctrl+Space or type &quot;scroll down&quot;.
                 </div>
               ) : (
                 <div className="flex flex-col gap-1.5">
-                  {history.slice(0, 5).map((item) => (
+                  {history.slice(0, 6).map((item) => (
                     <div
                       key={item.id}
-                      className="flex items-center justify-between gap-2 rounded-xl bg-black/30 px-2.5 py-1.5 text-[11px]"
+                      className="flex items-center justify-between gap-2 rounded-[8px] bg-[#1b1b1b] px-2.5 py-1.5 text-[12px]"
                     >
-                      <span className="truncate text-white/90">{item.summary}</span>
+                      <span className="truncate text-white">{item.summary}</span>
                       <span
-                        className={`shrink-0 font-mono ${
+                        className={`shrink-0 text-[11px] font-medium tabular-nums ${
                           item.status === 'ok'
-                            ? 'text-emerald-300'
+                            ? 'text-[#86efac]'
                             : item.status === 'denied'
-                              ? 'text-amber-300'
-                              : 'text-rose-300'
+                              ? 'text-[#fde047]'
+                              : 'text-[#fda4af]'
                         }`}
                       >
-                        {item.elapsedMs}ms
+                        {item.elapsedMs} ms
                       </span>
                     </div>
                   ))}
@@ -450,14 +520,14 @@ export function SettingsDrawer({ snapshot, onSnapshotChange }: SettingsDrawerPro
               )}
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/10 bg-white/[0.03] px-3 py-2 text-[11px] text-white/65">
-              <span>Ctrl+Space: Summon</span>
-              <span>Ctrl+D: Voice/Text</span>
-              <span>Esc×2: Kill Switch</span>
+            <div className="flex items-center justify-between rounded-[12px] bg-[#1b1b1b] px-3 py-2 text-[11px] text-[#969696]">
+              <span>Ctrl+Space · Summon</span>
+              <span>Ctrl+D · Voice / Text</span>
+              <span>Esc×2 · Kill Switch</span>
             </div>
-          </div>
+          </>
         ) : null}
       </div>
-    </div>
+    </ScrollArea>
   )
 }

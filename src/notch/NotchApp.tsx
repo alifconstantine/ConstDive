@@ -1,25 +1,24 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { HugeiconsIcon } from '@hugeicons/react'
 import {
-  ArrowUp02Icon,
-  Cancel01Icon,
-  Cursor01Icon,
-  Mic01Icon,
-  MicOff01Icon,
-  Settings01Icon,
-  SparklesIcon,
-  StopIcon,
-} from '@hugeicons/core-free-icons'
-import { GlassButton } from '@/components/liquid-glass/glass-button'
-import { GlassButtonGroup, GlassButtonGroupItem } from '@/components/liquid-glass/glass-button-group'
-import { GlassInput } from '@/components/liquid-glass/glass-input'
-import { GlassTabs } from '@/components/liquid-glass/glass-tabs'
-import { GlassToaster, toast } from '@/components/liquid-glass/glass-toast'
+  ArrowUp,
+  ChevronUp,
+  KeyRound,
+  Layers,
+  Mic,
+  MicOff,
+  MousePointer,
+  PanelTop,
+  Shield,
+  Sparkles,
+  Square,
+  X,
+} from 'lucide-react'
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { api, isTauriRuntime } from '@/shared/ipc'
 import type { ExecutionMode, NotchViewState, SessionSnapshot } from '@/shared/types'
 import { VoiceEngine } from './audio/voiceEngine'
 import { ConfirmCard } from './components/ConfirmCard'
-import { SettingsDrawer } from './components/SettingsDrawer'
+import { SettingsPanel, type NotchTabId } from './components/SettingsDrawer'
 import { VoiceWave } from './components/VoiceWave'
 
 const FALLBACK_SNAPSHOT: SessionSnapshot = {
@@ -50,10 +49,10 @@ const FALLBACK_SNAPSHOT: SessionSnapshot = {
     executionMode: 'background',
     activeProvider: 'gemini_live',
     models: {
-      gemini_live: 'gemini-2.5-flash-native-audio-preview-09-2025',
-      openai_realtime: 'gpt-4o-realtime-preview',
-      openrouter: 'google/gemini-2.5-flash',
-      chatgpt_codex: 'gpt-5-codex',
+      gemini_live: 'gemini-4-live',
+      openai_realtime: 'gpt-realtime-2.1',
+      openrouter: 'google/gemini-4-neon',
+      chatgpt_codex: 'gpt-6.3-astra',
     },
     pointerTolerance: 'standard',
     companionCursor: true,
@@ -66,38 +65,40 @@ const FALLBACK_SNAPSHOT: SessionSnapshot = {
       id: 'gemini_live',
       label: 'Gemini Live API',
       configured: false,
-      model: 'gemini-2.5-flash-native-audio-preview-09-2025',
-      defaultModel: 'gemini-2.5-flash-native-audio-preview-09-2025',
+      model: 'gemini-4-live',
+      defaultModel: 'gemini-4-live',
       authKind: 'api_key',
       keyPrefixHint: 'AIza',
-      description: 'Google BidiGenerateContent real-time voice + continuous screen streaming.',
+      description:
+        'Google BidiGenerateContent real-time voice + continuous screen streaming (REST fallback: gemini-4-neon).',
     },
     {
       id: 'openai_realtime',
       label: 'OpenAI Realtime API',
       configured: false,
-      model: 'gpt-4o-realtime-preview',
-      defaultModel: 'gpt-4o-realtime-preview',
+      model: 'gpt-realtime-2.1',
+      defaultModel: 'gpt-realtime-2.1',
       authKind: 'api_key',
       keyPrefixHint: 'sk-',
-      description: 'OpenAI Realtime WebSocket with speculative screen prefetch & early tool dispatch.',
+      description:
+        'OpenAI Realtime WebSocket (24 kHz PCM) with server VAD & early tool dispatch (REST fallback: gpt-5.6-terra).',
     },
     {
       id: 'openrouter',
       label: 'OpenRouter',
       configured: false,
-      model: 'google/gemini-2.5-flash',
-      defaultModel: 'google/gemini-2.5-flash',
+      model: 'google/gemini-4-neon',
+      defaultModel: 'google/gemini-4-neon',
       authKind: 'api_key',
       keyPrefixHint: 'sk-or-',
-      description: 'Multi-model vision + tool calling through OpenRouter.',
+      description: 'Multi-model vision + desktop tool calling through OpenRouter.',
     },
     {
       id: 'chatgpt_codex',
       label: 'ChatGPT Codex OAuth',
       configured: false,
-      model: 'gpt-5-codex',
-      defaultModel: 'gpt-5-codex',
+      model: 'gpt-6.3-astra',
+      defaultModel: 'gpt-6.3-astra',
       authKind: 'oauth_codex',
       keyPrefixHint: 'OAuth',
       description: 'Use your ChatGPT Plus/Pro subscription via local codex app-server.',
@@ -105,19 +106,28 @@ const FALLBACK_SNAPSHOT: SessionSnapshot = {
   ],
 }
 
-const NOTCH_BOUNDS: Record<NotchViewState, { w: number; h: number; focus: boolean }> = {
-  docked: { w: 224, h: 46, focus: false },
-  listening: { w: 380, h: 66, focus: false },
-  command: { w: 560, h: 128, focus: true },
-  working: { w: 430, h: 64, focus: false },
-  confirm: { w: 488, h: 186, focus: true },
-  drawer: { w: 564, h: 556, focus: true },
+interface SideBubble {
+  kind: 'info' | 'success' | 'warning' | 'error'
+  text: string
+}
+
+const NOTCH_DIMS: Record<NotchViewState, { w: number; h: number; focus: boolean }> = {
+  docked: { w: 222, h: 36, focus: false },
+  listening: { w: 368, h: 52, focus: false },
+  command: { w: 528, h: 176, focus: true },
+  working: { w: 400, h: 52, focus: false },
+  confirm: { w: 468, h: 164, focus: true },
+  drawer: { w: 528, h: 356, focus: true },
 }
 
 export function NotchApp() {
   const [snapshot, setSnapshot] = useState<SessionSnapshot>(FALLBACK_SNAPSHOT)
+  const [activeTab, setActiveTab] = useState<NotchTabId>('command')
   const [prompt, setPrompt] = useState('')
   const [micLevel, setMicLevel] = useState(0)
+  const [dockHovered, setDockHovered] = useState(false)
+  const [sideBubble, setSideBubble] = useState<SideBubble | null>(null)
+  const bubbleTimerRef = useRef<number | null>(null)
   const voiceRef = useRef<VoiceEngine | null>(null)
   const lastEscAtRef = useRef(0)
 
@@ -125,7 +135,18 @@ export function NotchApp() {
     voiceRef.current = new VoiceEngine()
   }
 
-  // Subscribe to Rust session state, voice-out PCM, and toast events
+  const showSideBubble = useCallback(
+    (kind: SideBubble['kind'], text: string) => {
+      setSideBubble({ kind, text })
+      if (bubbleTimerRef.current) window.clearTimeout(bubbleTimerRef.current)
+      bubbleTimerRef.current = window.setTimeout(() => {
+        setSideBubble(null)
+      }, 3600)
+    },
+    [],
+  )
+
+  // Subscribe to Rust session state, voice-out PCM, and transient alerts (Side Bubble)
   useEffect(() => {
     if (!isTauriRuntime()) return
     let mounted = true
@@ -137,7 +158,14 @@ export function NotchApp() {
 
     void api
       .onSnapshot((snap) => {
-        if (mounted) setSnapshot(snap)
+        if (mounted) {
+          setSnapshot(snap)
+          if (snap.viewState === 'drawer' && activeTab === 'command') {
+            setActiveTab('providers')
+          } else if (snap.viewState === 'command') {
+            setActiveTab('command')
+          }
+        }
       })
       .then((u) => unlisteners.push(u))
 
@@ -155,47 +183,61 @@ export function NotchApp() {
 
     void api
       .onToast((t) => {
-        if (t.kind === 'error') toast.error(t.title, { description: t.description })
-        else if (t.kind === 'warning') toast.warning(t.title, { description: t.description })
-        else if (t.kind === 'success') toast.success(t.title, { description: t.description })
-        else toast.info(t.title, { description: t.description })
+        const text = t.description ? `${t.title} · ${t.description}` : t.title
+        showSideBubble(t.kind, text)
       })
       .then((u) => unlisteners.push(u))
 
     return () => {
       mounted = false
+      if (bubbleTimerRef.current) window.clearTimeout(bubbleTimerRef.current)
       voiceRef.current?.stopMic()
       voiceRef.current?.flushVoiceOut()
       for (const u of unlisteners) u()
     }
-  }, [])
+  }, [activeTab, showSideBubble])
 
-  // Sync window size & focus with current viewState and Notch style
+  // Synchronize native Win32 window bounds with current Notchly silhouette, anchor, & Side Bubble
   useEffect(() => {
-    const dim = NOTCH_BOUNDS[snapshot.viewState]
-    const extraH = snapshot.settings.notchStyle === 'floating_pill' ? 18 : 6
+    const dim = NOTCH_DIMS[snapshot.viewState]
+    const extraY = snapshot.settings.notchStyle === 'floating_pill' ? 14 : 4
+    const earRoom = snapshot.settings.notchStyle === 'flush_top' ? 32 : 12
     const answerBonus =
       snapshot.viewState === 'command' && snapshot.lastAnswer ? 58 : 0
-    void api.resizeNotch(dim.w + 28, dim.h + extraH + answerBonus, dim.focus)
-  }, [snapshot.viewState, snapshot.settings.notchStyle, snapshot.lastAnswer])
+    const bubbleBonus =
+      sideBubble && (snapshot.viewState === 'docked' || snapshot.viewState === 'working')
+        ? 220
+        : 0
+    void api.resizeNotch(
+      dim.w + earRoom + bubbleBonus,
+      dim.h + extraY + answerBonus,
+      dim.focus,
+    )
+  }, [
+    snapshot.viewState,
+    snapshot.settings.notchStyle,
+    snapshot.settings.notchAnchor,
+    snapshot.lastAnswer,
+    sideBubble,
+  ])
 
-  // Start/stop browser WebAudio mic capture when voiceActive flips
+  // Toggle WebAudio mic capture with voiceActive
   useEffect(() => {
     const engine = voiceRef.current
     if (!engine) return
     if (snapshot.voiceActive) {
       const sampleRate = snapshot.settings.activeProvider === 'gemini_live' ? 16000 : 24000
       void engine.startMic(sampleRate, setMicLevel).catch((err) => {
-        toast.error('Microphone unavailable', { description: String(err) })
+        showSideBubble('error', `Mic error: ${String(err)}`)
         void api.toggleVoice(false)
       })
     } else {
       engine.stopMic()
       setMicLevel(0)
     }
-  }, [snapshot.voiceActive, snapshot.settings.activeProvider])
+  }, [snapshot.voiceActive, snapshot.settings.activeProvider, showSideBubble])
 
-  // Keyboard shortcuts inside Notch window (Esc / Esc×2 kill switch, Ctrl+D toggle)
+  // Keyboard shortcuts inside Notch (Esc, Esc×2, Ctrl+D)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -230,173 +272,228 @@ export function NotchApp() {
     await api.submitCommand(text)
   }, [prompt])
 
-  const handleToggleModeQuick = useCallback(
-    async (mode: ExecutionMode) => {
-      const updated = await api.setExecutionMode(mode)
-      setSnapshot(updated)
-    },
-    [],
-  )
+  const handleSwitchTab = (tab: NotchTabId) => {
+    setActiveTab(tab)
+    void api.setViewState(tab === 'command' ? 'command' : 'drawer')
+  }
 
-  const handleToggleVoice = useCallback(async () => {
-    const updated = await api.toggleVoice(!snapshot.voiceActive)
+  const handleToggleMode = async (mode: ExecutionMode) => {
+    const updated = await api.setExecutionMode(mode)
     setSnapshot(updated)
-  }, [snapshot.voiceActive])
+    showSideBubble(
+      mode === 'drive' ? 'warning' : 'info',
+      mode === 'drive'
+        ? 'Drive Mode (Full Access)'
+        : mode === 'dry_run'
+          ? 'Dry-run Simulation'
+          : 'Background UIA Mode',
+    )
+  }
 
   const isFlush = snapshot.settings.notchStyle === 'flush_top'
+  const anchor = snapshot.settings.notchAnchor
   const isDrive = snapshot.settings.executionMode === 'drive'
   const isDryRun = snapshot.settings.executionMode === 'dry_run'
-  const dim = NOTCH_BOUNDS[snapshot.viewState]
+  const dim = NOTCH_DIMS[snapshot.viewState]
 
-  // Ambient aura gradient behind Liquid Glass controls so clear/tinted glass refracts vibrant color
-  const ambientAura =
-    snapshot.viewState === 'confirm'
-      ? 'from-amber-500/28 via-rose-500/18 to-orange-500/22'
-      : snapshot.voiceActive || snapshot.viewState === 'listening'
-        ? 'from-sky-500/30 via-cyan-400/20 to-indigo-500/25'
-        : isDrive
-          ? 'from-amber-500/24 via-orange-500/14 to-sky-500/18'
-          : 'from-emerald-500/22 via-sky-500/16 to-indigo-500/20'
+  // Notchly corner-aware ears: TopLeft shows right ear only, TopRight shows left ear only
+  const showLeftEar = isFlush && anchor !== 'left'
+  const showRightEar = isFlush && anchor !== 'right'
 
-  const modeAccentDot = isDrive
-    ? 'bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.85)]'
+  // Notchly anchor alignment
+  const justifyAlign =
+    anchor === 'left'
+      ? 'justify-start'
+      : anchor === 'right'
+        ? 'justify-end'
+        : 'justify-center'
+
+  // Detached Side Bubble opens right on Left/Center, flips left on Right anchor
+  const bubbleOnLeft = anchor === 'right'
+  const showBubble =
+    Boolean(sideBubble) &&
+    (snapshot.viewState === 'docked' || snapshot.viewState === 'working')
+
+  const modeDotColor = isDrive
+    ? 'bg-[#fde047]'
     : isDryRun
-      ? 'bg-purple-400 shadow-[0_0_8px_rgba(192,132,252,0.85)]'
-      : 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.85)]'
+      ? 'bg-[#c084fc]'
+      : 'bg-[#86efac]'
+
+  const modeChipClasses = isDrive
+    ? 'border-[#3e3b2a] bg-[#2b291d] text-[#fde047]'
+    : isDryRun
+      ? 'border-[#3a2d42] bg-[#28202d] text-[#c084fc]'
+      : 'border-[#2b3d30] bg-[#1d2820] text-[#86efac]'
+
+  const renderedWidth =
+    snapshot.viewState === 'docked' && dockHovered ? dim.w + 8 : dim.w
+
+  const bubbleElement = showBubble && sideBubble ? (
+    <div
+      className={`constdive-side-bubble flex h-[32px] max-w-[210px] items-center gap-2 rounded-full border border-[#383838] bg-[#161616] px-3 text-[12px] font-medium text-white outline-none ring-0 ${
+        isFlush ? 'mt-1' : 'mt-0.5'
+      }`}
+    >
+      <span
+        className={`size-2 shrink-0 rounded-full ${
+          sideBubble.kind === 'error'
+            ? 'bg-[#fda4af]'
+            : sideBubble.kind === 'warning'
+              ? 'bg-[#fde047]'
+              : sideBubble.kind === 'success'
+                ? 'bg-[#86efac]'
+                : 'bg-[#0066ff]'
+        }`}
+      />
+      <span className="truncate">{sideBubble.text}</span>
+    </div>
+  ) : null
 
   return (
     <div
-      className={`flex h-full w-full justify-center bg-transparent ${
-        isFlush ? 'items-start pt-0' : 'items-start pt-2.5'
+      className={`flex h-full w-full items-start bg-transparent font-sans outline-none ring-0 ${justifyAlign} ${
+        isFlush ? 'pt-0' : 'pt-1.5 px-1.5'
       }`}
     >
-      <div className="relative flex items-start">
-        {/* Concave MacBook-style outer ears when in Flush Top Notch mode */}
-        {isFlush ? (
-          <svg
-            aria-hidden
-            width="14"
-            height="14"
-            viewBox="0 0 14 14"
-            className="shrink-0 text-[#090c14]"
+      <div className="flex items-start gap-2.5">
+        {bubbleOnLeft ? bubbleElement : null}
+
+        <div className="flex items-start">
+          {/* Left Concave MacBook Top-Bezel Ear (Notchly silhouette) */}
+          {showLeftEar ? (
+            <svg
+              aria-hidden
+              width="14"
+              height="14"
+              viewBox="0 0 14 14"
+              className="shrink-0 text-[#161616]"
+            >
+              <path d="M14 0H0C7.732 0 14 6.268 14 14V0Z" fill="currentColor" />
+            </svg>
+          ) : null}
+
+          {/* Main Const Monochrome Dynamic Notch Chassis */}
+          <main
+            style={{ width: `${renderedWidth}px` }}
+            className={`constdive-notch-shell overflow-hidden bg-[#161616] text-white outline-none ring-0 focus:outline-none focus-visible:outline-none ${
+              isFlush
+                ? snapshot.viewState === 'docked'
+                  ? 'rounded-b-[18px] rounded-t-none border-x border-b border-[#383838]'
+                  : 'rounded-b-[26px] rounded-t-none border-x border-b border-[#383838]'
+                : snapshot.viewState === 'docked' ||
+                    snapshot.viewState === 'listening' ||
+                    snapshot.viewState === 'working'
+                  ? 'rounded-full border border-[#383838]'
+                  : 'rounded-[26px] border border-[#383838]'
+            }`}
           >
-            <path d="M14 0H0C7.732 0 14 6.268 14 14V0Z" fill="currentColor" />
-          </svg>
-        ) : null}
-
-        {/* Main Dynamic Notch Chassis */}
-        <main
-          style={{ width: `${dim.w}px` }}
-          className={`constdive-notch-shell relative overflow-hidden bg-[#090c14]/95 text-white ${
-            isFlush
-              ? 'rounded-b-[26px] rounded-t-none border-x border-b border-white/12 shadow-[0_14px_40px_rgba(0,0,0,0.65)]'
-              : 'rounded-[28px] border border-white/16 shadow-[0_16px_44px_rgba(0,0,0,0.62),inset_0_1px_0_rgba(255,255,255,0.16)]'
-          }`}
-        >
-          {/* Ambient refraction backdrop for Liquid Glass */}
-          <div
-            aria-hidden
-            className={`pointer-events-none absolute inset-0 bg-gradient-to-r ${ambientAura} opacity-90`}
-          />
-
-          <div className="relative z-10">
-            {/* STATE 1: DOCKED MICRO-NOTCH */}
+            {/* STATE 1: COLLAPSED / DOCKED PILL (Notchly Glance) */}
             {snapshot.viewState === 'docked' ? (
               <div
                 role="button"
                 tabIndex={0}
-                onClick={() => void api.setViewState('command')}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') void api.setViewState('command')
+                onMouseEnter={() => setDockHovered(true)}
+                onMouseLeave={() => setDockHovered(false)}
+                onClick={() => {
+                  setActiveTab('command')
+                  void api.setViewState('command')
                 }}
-                className="flex h-[36px] cursor-pointer items-center justify-between gap-2 px-3.5"
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    setActiveTab('command')
+                    void api.setViewState('command')
+                  }
+                }}
+                className="flex h-[34px] cursor-pointer items-center justify-between gap-2 px-3.5 outline-none ring-0"
               >
                 <div className="flex items-center gap-2">
-                  <span className={`size-2 rounded-full ${modeAccentDot}`} />
-                  <span className="text-xs font-semibold tracking-tight text-white/95">
+                  <span className={`size-2 rounded-full ${modeDotColor}`} />
+                  <span className="text-[12px] font-medium tracking-tight text-white">
                     ConstDive
                   </span>
                 </div>
                 <div className="flex items-center gap-1.5">
-                  <span className="rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white/80">
-                    {isDrive ? 'Drive' : isDryRun ? 'Dry' : 'BG'}
+                  <span
+                    className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${modeChipClasses}`}
+                  >
+                    {isDrive ? 'Drive' : isDryRun ? 'Dry-run' : 'BG'}
                   </span>
-                  <span className="text-[10px] text-white/45">Ctrl+Space</span>
+                  <span className="text-[11px] text-[#969696]">Ctrl+Space</span>
                 </div>
               </div>
             ) : null}
 
             {/* STATE 2: LISTENING (LIVE VOICE) */}
             {snapshot.viewState === 'listening' ? (
-              <div className="flex h-[56px] items-center justify-between gap-2 px-3.5">
+              <div className="flex h-[50px] items-center justify-between gap-2.5 px-3.5">
                 <div className="flex min-w-0 flex-1 items-center gap-2.5">
                   <VoiceWave level={micLevel} active={snapshot.voiceActive} />
                   <div className="min-w-0 flex-1">
-                    <div className="truncate text-xs font-semibold text-sky-100">
+                    <div className="truncate text-[13px] font-medium text-white">
                       {snapshot.partialTranscript || 'Listening… speak naturally'}
                     </div>
-                    <div className="text-[10px] text-white/55">
+                    <div className="text-[11px] text-[#969696]">
                       {isDrive ? 'Drive Full Access' : 'Background UIA'} · Ctrl+D for text
                     </div>
                   </div>
                 </div>
-                <GlassButtonGroup
-                  aria-label="Voice controls"
-                  size="sm"
-                  material="tinted"
-                  className="bg-white/12 text-white"
-                >
-                  <GlassButtonGroupItem
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
                     aria-label="Switch to text command"
                     onClick={() => {
                       void api.toggleVoice(false)
+                      setActiveTab('command')
                       void api.setViewState('command')
                     }}
+                    className="inline-flex size-7 cursor-pointer items-center justify-center rounded-full bg-[#222222] text-[#d4d4d4] transition-colors hover:bg-[#383838] hover:text-white"
                   >
-                    <HugeiconsIcon icon={SparklesIcon} />
-                  </GlassButtonGroupItem>
-                  <GlassButtonGroupItem
+                    <Sparkles className="size-3.5" />
+                  </button>
+                  <button
+                    type="button"
                     aria-label="Stop listening"
                     onClick={() => void api.stopSession('voice_stop')}
+                    className="inline-flex size-7 cursor-pointer items-center justify-center rounded-full border border-[#47282f] bg-[#2e1c20] text-[#fda4af] transition-colors hover:bg-[#3d2329]"
                   >
-                    <HugeiconsIcon icon={StopIcon} className="text-rose-300" />
-                  </GlassButtonGroupItem>
-                </GlassButtonGroup>
+                    <Square className="size-3 fill-current" />
+                  </button>
+                </div>
               </div>
             ) : null}
 
             {/* STATE 4: WORKING (STREAMING ACTIONS) */}
             {snapshot.viewState === 'working' ? (
-              <div className="relative flex h-[54px] items-center justify-between gap-3 px-3.5">
+              <div className="relative flex h-[50px] items-center justify-between gap-3 px-3.5">
                 <div
                   aria-hidden
-                  className="constdive-shimmer-bar pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-gradient-to-r from-transparent via-sky-400/18 to-transparent"
+                  className="constdive-shimmer-bar pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-gradient-to-r from-transparent via-[#0066ff]/18 to-transparent"
                 />
-                <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                  <span className={`size-2.5 shrink-0 animate-pulse rounded-full ${modeAccentDot}`} />
+                <div className="relative flex min-w-0 flex-1 items-center gap-2.5">
+                  <span className="size-2 shrink-0 animate-pulse rounded-full bg-[#0066ff]" />
                   <div className="min-w-0 flex-1">
-                    <div className="truncate text-xs font-semibold text-white">
+                    <div className="truncate text-[13px] font-medium text-white">
                       {snapshot.activeStep ?? snapshot.statusText}
                     </div>
-                    <div className="text-[10px] text-white/55">
-                      {isDrive ? 'Drive Mode — move mouse to take over' : 'Background UIA'} ·{' '}
-                      {snapshot.stepElapsedMs}ms
+                    <div className="text-[11px] tabular-nums text-[#969696]">
+                      {isDrive ? 'Drive · move mouse to take over' : 'Background UIA'} ·{' '}
+                      {snapshot.stepElapsedMs} ms
                     </div>
                   </div>
                 </div>
-                <GlassButton
-                  size="sm"
-                  material="tinted"
-                  icon={<HugeiconsIcon icon={StopIcon} />}
-                  className="bg-rose-500 text-white"
+                <button
+                  type="button"
                   onClick={() => void api.stopSession('user_stop')}
+                  className="relative inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-full border border-[#47282f] bg-[#2e1c20] px-3 text-[12px] font-medium text-[#fda4af] transition-colors hover:bg-[#3d2329]"
                 >
-                  Stop
-                </GlassButton>
+                  <Square className="size-3 fill-current" />
+                  <span>Stop</span>
+                </button>
               </div>
             ) : null}
 
-            {/* STATE 5: CONFIRMATION GUARDRAIL */}
+            {/* STATE 5: SAFETY CONFIRMATION */}
             {snapshot.viewState === 'confirm' && snapshot.pendingConfirm ? (
               <ConfirmCard
                 request={snapshot.pendingConfirm}
@@ -406,155 +503,224 @@ export function NotchApp() {
               />
             ) : null}
 
-            {/* STATE 3 & 6: COMMAND INPUT + OPTIONAL DRAWER */}
+            {/* STATE 3 & 6: EXPANDED NOTCH (Notchly Top Icon Rail × Const Borderless Content) */}
             {snapshot.viewState === 'command' || snapshot.viewState === 'drawer' ? (
-              <div className="flex flex-col">
-                <div className="flex flex-col gap-2.5 px-3.5 py-3">
-                  {/* Top Row: Input + Action Group (40px row height) */}
-                  <div className="flex items-center gap-2">
+              <div className="flex flex-col gap-3 p-3.5">
+                {/* Notchly Top Icon Rail — ZERO bottom divider line per Const Design System */}
+                <div className="flex items-center justify-between gap-2">
+                  {/* Left: Compact Icon Tab Pill Track (#222222) */}
+                  <div
+                    role="tablist"
+                    aria-label="ConstDive Notch Tabs"
+                    className="inline-flex items-center gap-1 rounded-full bg-[#222222] p-1"
+                  >
+                    {(
+                      [
+                        ['command', 'Ask', Sparkles],
+                        ['safety', 'Safety', Shield],
+                        ['providers', 'Providers', KeyRound],
+                        ['notch', 'Notch', Layers],
+                      ] as const
+                    ).map(([id, label, Icon]) => {
+                      const active = activeTab === id
+                      return (
+                        <button
+                          key={id}
+                          role="tab"
+                          type="button"
+                          aria-selected={active}
+                          onClick={() => handleSwitchTab(id)}
+                          className={`inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-[12px] font-medium transition-colors ${
+                            active
+                              ? 'bg-[#2b2b2b] text-white'
+                              : 'text-[#969696] hover:text-white'
+                          }`}
+                        >
+                          <Icon className="size-3.5" />
+                          <span>{label}</span>
+                        </button>
+                      )
+                    })}
+                  </div>
+
+                  {/* Right: Compact Utility Action Icons (Voice, Shape Toggle, Collapse) */}
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      title={snapshot.voiceActive ? 'Stop voice (Ctrl+D)' : 'Start voice (Ctrl+D)'}
+                      aria-label={snapshot.voiceActive ? 'Stop voice' : 'Start voice'}
+                      onClick={() => void api.toggleVoice(!snapshot.voiceActive).then(setSnapshot)}
+                      className={`inline-flex size-7 cursor-pointer items-center justify-center rounded-full transition-colors ${
+                        snapshot.voiceActive
+                          ? 'bg-[#0066ff] text-white'
+                          : 'bg-[#222222] text-[#d4d4d4] hover:bg-[#383838] hover:text-white'
+                      }`}
+                    >
+                      {snapshot.voiceActive ? (
+                        <MicOff className="size-3.5" />
+                      ) : (
+                        <Mic className="size-3.5" />
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      title={isFlush ? 'Switch to Floating Pill' : 'Switch to Flush Top Notch'}
+                      aria-label="Toggle Notch silhouette"
+                      onClick={() =>
+                        void api
+                          .setNotchStyle(isFlush ? 'floating_pill' : 'flush_top')
+                          .then(setSnapshot)
+                      }
+                      className="inline-flex size-7 cursor-pointer items-center justify-center rounded-full bg-[#222222] text-[#d4d4d4] transition-colors hover:bg-[#383838] hover:text-white"
+                    >
+                      <PanelTop className="size-3.5" />
+                    </button>
+
+                    <button
+                      type="button"
+                      title="Collapse Notch (Esc)"
+                      aria-label="Collapse Notch"
+                      onClick={() => {
+                        void api.setViewState('docked')
+                        void api.restorePreviousFocus()
+                      }}
+                      className="inline-flex size-7 cursor-pointer items-center justify-center rounded-full bg-[#222222] text-[#d4d4d4] transition-colors hover:bg-[#383838] hover:text-white"
+                    >
+                      <ChevronUp className="size-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* CONTENT PANE: ASK / COMMAND */}
+                {activeTab === 'command' ? (
+                  <div className="flex flex-col gap-2.5">
+                    {/* Const Input Field (#2b2b2b, rounded-2xl, borderless, crisp #ffffff text) */}
                     <form
-                      className="min-w-0 flex-1"
                       onSubmit={(e) => {
                         e.preventDefault()
                         void handleSubmit()
                       }}
+                      className="flex items-center gap-2 rounded-[16px] bg-[#2b2b2b] px-3 py-1.5"
                     >
-                      <GlassInput
-                        size="md"
+                      <input
                         autoFocus
-                        material="tinted"
-                        className="w-full bg-neutral-900/85 text-white"
+                        type="text"
                         value={prompt}
-                        onValueChange={(v) => setPrompt(v)}
-                        placeholder="Ask ConstDive or say a command (e.g. 'scroll down', 'open notepad')…"
+                        onChange={(e) => setPrompt(e.target.value)}
+                        placeholder="Ask ConstDive or type a command (e.g. 'scroll down', 'open notepad')…"
+                        className="h-8 min-w-0 flex-1 bg-transparent text-[14px] text-white placeholder-[#5d5d5d] outline-none"
                       />
+                      {prompt ? (
+                        <button
+                          type="button"
+                          aria-label="Clear input"
+                          onClick={() => setPrompt('')}
+                          className="inline-flex size-6 cursor-pointer items-center justify-center rounded-full text-[#969696] hover:bg-[#383838] hover:text-white"
+                        >
+                          <X className="size-3.5" />
+                        </button>
+                      ) : null}
+                      <button
+                        type="submit"
+                        disabled={!prompt.trim()}
+                        aria-label="Send command"
+                        className="inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-full bg-[#0066ff] text-white transition-colors hover:bg-[#1a75ff] disabled:bg-[#383838] disabled:text-[#5d5d5d]"
+                      >
+                        <ArrowUp className="size-4" />
+                      </button>
                     </form>
 
-                    <GlassButton
-                      size="md"
-                      material="tinted"
-                      aria-label="Send command"
-                      disabled={!prompt.trim()}
-                      icon={<HugeiconsIcon icon={ArrowUp02Icon} />}
-                      className="w-10 !px-0 bg-sky-500 text-white"
-                      onClick={() => void handleSubmit()}
-                    />
-
-                    <GlassButtonGroup
-                      aria-label="Notch tools"
-                      size="md"
-                      material="tinted"
-                      className="bg-white/12 text-white"
-                    >
-                      <GlassButtonGroupItem
-                        aria-label={snapshot.voiceActive ? 'Mute voice' : 'Start voice'}
-                        onClick={() => void handleToggleVoice()}
-                      >
-                        <HugeiconsIcon
-                          icon={snapshot.voiceActive ? MicOff01Icon : Mic01Icon}
-                          className={snapshot.voiceActive ? 'text-sky-300' : ''}
-                        />
-                      </GlassButtonGroupItem>
-                      <GlassButtonGroupItem
-                        aria-label="Toggle settings drawer"
-                        onClick={() =>
-                          void api.setViewState(
-                            snapshot.viewState === 'drawer' ? 'command' : 'drawer',
+                    {/* Quick Execution Mode Switch (Background default <-> Drive Full Access) + Active Model */}
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="inline-flex items-center gap-1 rounded-[12px] bg-[#222222] p-1">
+                        {(['dry_run', 'background', 'drive'] as ExecutionMode[]).map((m) => {
+                          const active = snapshot.settings.executionMode === m
+                          const activeColor =
+                            m === 'drive'
+                              ? 'bg-[#2b291d] text-[#fde047]'
+                              : m === 'dry_run'
+                                ? 'bg-[#28202d] text-[#c084fc]'
+                                : 'bg-[#1d2820] text-[#86efac]'
+                          return (
+                            <button
+                              key={m}
+                              type="button"
+                              onClick={() => void handleToggleMode(m)}
+                              className={`inline-flex h-6 cursor-pointer items-center gap-1 rounded-[8px] px-2.5 text-[11px] font-medium transition-colors ${
+                                active ? activeColor : 'text-[#969696] hover:text-white'
+                              }`}
+                            >
+                              {m === 'drive' ? <MousePointer className="size-3" /> : null}
+                              <span>
+                                {m === 'dry_run'
+                                  ? 'Dry-run'
+                                  : m === 'background'
+                                    ? 'Background'
+                                    : 'Drive'}
+                              </span>
+                            </button>
                           )
-                        }
-                      >
-                        <HugeiconsIcon icon={Settings01Icon} />
-                      </GlassButtonGroupItem>
-                      <GlassButtonGroupItem
-                        aria-label="Minimize to docked notch"
-                        onClick={() => {
-                          void api.setViewState('docked')
-                          void api.restorePreviousFocus()
-                        }}
-                      >
-                        <HugeiconsIcon icon={Cancel01Icon} />
-                      </GlassButtonGroupItem>
-                    </GlassButtonGroup>
-                  </div>
+                        })}
+                      </div>
 
-                  {/* Second Row: Fast Execution Mode Switch (Background default <-> Drive Full Access) + Notch Style */}
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <GlassTabs<ExecutionMode>
-                        aria-label="Quick execution mode toggle"
-                        size="sm"
-                        value={snapshot.settings.executionMode}
-                        highlightClassName={
-                          isDrive
-                            ? 'bg-amber-500 text-neutral-950'
-                            : isDryRun
-                              ? 'bg-purple-500 text-white'
-                              : 'bg-emerald-500 text-neutral-950'
-                        }
-                        onValueChange={(m) => void handleToggleModeQuick(m)}
-                        options={[
-                          { value: 'dry_run', label: 'Dry-run' },
-                          { value: 'background', label: 'Background' },
-                          {
-                            value: 'drive',
-                            label: 'Drive',
-                            icon: <HugeiconsIcon icon={Cursor01Icon} />,
-                          },
-                        ]}
-                      />
-                    </div>
-
-                    <div className="flex items-center gap-2 text-[11px] text-white/65">
                       <button
                         type="button"
-                        onClick={() =>
-                          void api
-                            .setNotchStyle(isFlush ? 'floating_pill' : 'flush_top')
-                            .then(setSnapshot)
-                        }
-                        className="cursor-pointer rounded-full border border-white/12 bg-white/[0.06] px-2.5 py-1 text-[11px] font-medium text-white/85 transition hover:bg-white/14"
+                        onClick={() => handleSwitchTab('providers')}
+                        className="inline-flex h-7 max-w-[210px] cursor-pointer items-center gap-1.5 rounded-[12px] border border-[#2e2e2e] bg-[#1b1b1b] px-2.5 text-[11px] font-medium text-[#d4d4d4] transition-colors hover:bg-[#252528] hover:text-white"
                       >
-                        {isFlush ? 'Flush Top' : 'Floating Pill'}
+                        <span
+                          className={`size-1.5 shrink-0 rounded-full ${
+                            snapshot.providers.find(
+                              (p) => p.id === snapshot.settings.activeProvider,
+                            )?.configured
+                              ? 'bg-[#86efac]'
+                              : 'bg-[#5d5d5d]'
+                          }`}
+                        />
+                        <span className="truncate">
+                          {snapshot.settings.models[snapshot.settings.activeProvider]}
+                        </span>
                       </button>
-                      <span className="truncate max-w-[120px] text-white/55">
-                        {
-                          snapshot.providers.find((p) => p.id === snapshot.settings.activeProvider)
-                            ?.label
-                        }
-                      </span>
                     </div>
+
+                    {/* AI Answer Area (Crisp #ffffff reading ink inside Radix ScrollArea) */}
+                    {snapshot.lastAnswer ? (
+                      <ScrollArea className="max-h-[76px] rounded-[12px] bg-[#222222]">
+                        <p className="px-3 py-2 text-[13px] leading-[1.43] text-white">
+                          {snapshot.lastAnswer}
+                        </p>
+                      </ScrollArea>
+                    ) : null}
                   </div>
-
-                  {snapshot.lastAnswer && snapshot.viewState === 'command' ? (
-                    <div className="rounded-2xl border border-white/10 bg-white/[0.06] px-3 py-2 text-xs text-white/90">
-                      {snapshot.lastAnswer}
-                    </div>
-                  ) : null}
-                </div>
-
-                {snapshot.viewState === 'drawer' ? (
-                  <SettingsDrawer snapshot={snapshot} onSnapshotChange={setSnapshot} />
-                ) : null}
+                ) : (
+                  <SettingsPanel
+                    activeTab={activeTab}
+                    snapshot={snapshot}
+                    onSnapshotChange={setSnapshot}
+                    onNotify={showSideBubble}
+                  />
+                )}
               </div>
             ) : null}
-          </div>
-        </main>
+          </main>
 
-        {/* Right concave outer ear when Flush Top Notch */}
-        {isFlush ? (
-          <svg
-            aria-hidden
-            width="14"
-            height="14"
-            viewBox="0 0 14 14"
-            className="shrink-0 text-[#090c14]"
-          >
-            <path d="M0 0H14C6.268 0 0 6.268 0 14V0Z" fill="currentColor" />
-          </svg>
-        ) : null}
+          {/* Right Concave MacBook Top-Bezel Ear (Notchly silhouette) */}
+          {showRightEar ? (
+            <svg
+              aria-hidden
+              width="14"
+              height="14"
+              viewBox="0 0 14 14"
+              className="shrink-0 text-[#161616]"
+            >
+              <path d="M0 0H14C6.268 0 0 6.268 0 14V0Z" fill="currentColor" />
+            </svg>
+          ) : null}
+        </div>
+
+        {!bubbleOnLeft ? bubbleElement : null}
       </div>
-
-      <GlassToaster side="bottom" align="center" />
     </div>
   )
 }
